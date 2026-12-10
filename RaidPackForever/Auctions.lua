@@ -14,14 +14,14 @@ function P.Search(row,bagsOnly)
     for _,id in ipairs(P.IDs(row)) do
         if not row.disabled[id] then table.insert(keys,ah.MakeItemKey(id));allowed[id]=true end
     end
-    intent={key=row.key,slot=P.Slot(),allowed=allowed,bagsOnly=bagsOnly}
+    intent={key=row.key,profile=P.Active(),allowed=allowed,bagsOnly=bagsOnly}
     issuing=true
     local ok=pcall(ah.SearchForItemKeys,keys,{})
     issuing=false
     if not ok then intent=nil;P.Say(L("搜索未完成，请手动搜索。","Search unavailable. Use the auction house search.")) end
 end
 function P.Fill()
-    if not intent or intent.slot~=P.Slot() then intent=nil;return end
+    if not intent or intent.profile~=P.Active() then intent=nil;return end
     local house=AuctionHouseFrame
     local frame=house and house.CommoditiesBuyFrame
     if not (frame and frame:IsShown()) then return end
@@ -34,7 +34,7 @@ function P.Fill()
     local list=P.Active()
     if not list then return end
     for _,row in ipairs(list.rows) do
-        if row.key==intent.key then
+        if row.key==intent.key and not row.disabled[id] then
             local n=P.Numbers(row,intent.bagsOnly)
             intent.filled=id
             if not n.review and n.buy>0 and event and house.TriggerEvent then house:TriggerEvent(event,n.buy) end
@@ -45,26 +45,20 @@ function P.Fill()
 end
 local function relevant(id)
     if not P.db then return false end
-    for _,list in pairs(P.db.slots) do
+    for list in P.Lists() do
         for _,row in ipairs(list.rows) do
             for _,candidate in ipairs(P.IDs(row)) do if candidate==id and not row.disabled[id] then return true end end
         end
     end
 end
-function P.ObserveConfirm(id,qty)
-    if not P.db then return end
-    local overlap=P.waiting~=nil
-    if overlap then P.PurchaseResult("unknown") end
-    if not relevant(id) or type(qty)~="number" or qty<=0 then return end
-    local _,m=P.Stored(id)
-    local record={id=id,qty=qty,at=time(),mail=m or 0,known=m~=nil,bags=P.bags[id] or 0}
-    record.review=overlap
-    P.waiting=record
-    C_Timer.After(30,function() if P.waiting==record then P.PurchaseResult("unknown") end end)
+local listings={}
+local resultKeys={}
+local function purchaseRecord(id,qty)
+    if type(qty)~="number" or qty<=0 or not relevant(id) then return end
+    local _,mail=P.Stored(id)
+    return {id=id,qty=qty,at=time(),mail=mail or 0,known=mail~=nil,bags=P.bags[id] or 0}
 end
-function P.PurchaseResult(status)
-    local w=P.waiting
-    P.waiting=nil
+local function settle(w,status)
     if not w or (status=="failed" and not w.review) then return end
     local prior=P.db.shipments[w.id]
     if prior then
@@ -75,7 +69,75 @@ function P.PurchaseResult(status)
         w.review=w.review or status~="ok"
         P.db.shipments[w.id]=w
     end
+    if status=="ok" then
+        local list,g=P.Active()
+        if list and P.db.enabled and not P.Muted(g) then
+            for _,row in ipairs(list.rows) do
+                for _,id in ipairs(P.IDs(row)) do
+                    if id==w.id and not row.disabled[id] then
+                        P.Say(string.format(L("%s 已购 %d，%s","%s: bought %d · %s"),P.Name(id),w.qty,P.Restock(P.Numbers(row,false))))
+                    end
+                end
+            end
+        end
+    end
     if P.Refresh then P.Refresh() end
+    P.UpdateDock()
+end
+function P.ObserveConfirm(id,qty)
+    if not P.db then return end
+    local overlap=P.waiting~=nil
+    if overlap then P.PurchaseResult("unknown") end
+    local record=purchaseRecord(id,qty)
+    if not record then return end
+    record.review=overlap
+    P.waiting=record
+    C_Timer.After(30,function() if P.waiting==record then P.PurchaseResult("unknown") end end)
+end
+function P.PurchaseResult(status)
+    local record=P.waiting
+    P.waiting=nil
+    settle(record,status)
+end
+function P.ItemResults(key)
+    if not key then resultKeys={};return end
+    local ah=C_AuctionHouse
+    if not (P.db and key.itemID and relevant(key.itemID) and ah and ah.GetNumItemSearchResults and ah.GetItemSearchResultInfo) then return end
+    for i=1,ah.GetNumItemSearchResults(key) do
+        local result=ah.GetItemSearchResultInfo(key,i)
+        if result and result.auctionID then resultKeys[result.auctionID]=key end
+    end
+end
+function P.ObserveBid(auctionID,amount)
+    local ah=C_AuctionHouse
+    local resultKey=resultKeys[auctionID]
+    if not (P.db and resultKey and ah.GetNumItemSearchResults and ah.GetItemSearchResultInfo) then return end
+    for i=1,ah.GetNumItemSearchResults(resultKey) do
+        local info=ah.GetItemSearchResultInfo(resultKey,i)
+        if info and info.auctionID==auctionID and amount==info.buyoutAmount and amount>0 then
+            local record=purchaseRecord((info.itemKey or resultKey).itemID,info.quantity or 1)
+            if record and not listings[auctionID] then
+                listings[auctionID]=record
+                C_Timer.After(30,function()
+                    if listings[auctionID]==record then P.ListingResult(auctionID,"unknown") end
+                end)
+            end
+            return
+        end
+    end
+end
+function P.ListingResult(auctionID,status)
+    local record=listings[auctionID]
+    if record then listings[auctionID]=nil;settle(record,status) end
+end
+function P.SavePurchases()
+    P.db.awaiting=P.waiting
+    P.db.awaitingListings=next(listings) and listings or nil
+end
+function P.RestorePurchases()
+    settle(P.db.awaiting,"unknown")
+    for _,record in pairs(P.db.awaitingListings or {}) do settle(record,"unknown") end
+    P.db.awaiting=nil;P.db.awaitingListings=nil
 end
 function P.InstallAH()
     if not hooksecurefunc or not C_AuctionHouse then return end
@@ -84,6 +146,7 @@ function P.InstallAH()
             if C_AuctionHouse[name] then hooksecurefunc(C_AuctionHouse,name,function() if not issuing then intent=nil end end) end
         end
         if C_AuctionHouse.ConfirmCommoditiesPurchase then hooksecurefunc(C_AuctionHouse,"ConfirmCommoditiesPurchase",P.ObserveConfirm) end
+        if C_AuctionHouse.PlaceBid then hooksecurefunc(C_AuctionHouse,"PlaceBid",P.ObserveBid) end
         P.ahHooks=true
     end
     local frame=AuctionHouseFrame and AuctionHouseFrame.CommoditiesBuyFrame

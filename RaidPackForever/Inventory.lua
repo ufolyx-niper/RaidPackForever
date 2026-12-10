@@ -46,7 +46,7 @@ function P.Stored(id)
     end
 end
 function P.Numbers(row,bagsOnly)
-    local bags,bank,mail,transit=0,0,0,0
+    local bags,bank,mail,transit,purchased=0,0,0,0,0
     local bankKnown,mailKnown,review=true,true,false
     for _,id in ipairs(P.IDs(row)) do
         if not row.disabled[id] then
@@ -59,23 +59,30 @@ function P.Numbers(row,bagsOnly)
                 if time()-p.at>1800 or b~=p.bags or (m~=nil)~=p.known or
                     (m and (m<p.mail or m>p.mail+p.qty)) then p.review=true end
                 if p.review then review=true
-                else transit=transit+math.max(0,p.mail+p.qty-(m or 0)) end
+                else
+                    purchased=purchased+p.qty
+                    transit=transit+math.max(0,p.mail+p.qty-(m or 0))
+                end
             end
         end
     end
     local missing=math.max(0,row.quantity-bags)
     local buy=math.max(0,missing-transit-(bagsOnly and 0 or bank+mail))
     -- A just-purchased unit already indexed by Syndicator still counts once in bags-only shopping.
-    if bagsOnly then
-        local credits=0
-        for _,id in ipairs(P.IDs(row)) do
-            local p=P.db.shipments[id]
-            if not row.disabled[id] and p and not p.review then credits=credits+p.qty end
-        end
-        buy=math.max(0,missing-credits)
-    end
+    if bagsOnly then buy=math.max(0,missing-purchased) end
     return {bags=bags,bank=bank,mail=mail,bankKnown=bankKnown,mailKnown=mailKnown,
-        transit=transit,missing=missing,buy=buy,review=review}
+        purchased=purchased,transit=transit,missing=missing,buy=buy,review=review}
+end
+function P.Restock(n)
+    if n.missing==0 then return L("已齐","Stocked") end
+    if n.review then return L("核对邮箱","Check mail") end
+    if n.purchased>0 then
+        if n.buy>0 then return string.format(L("已买 %d，再买 %d","Bought %d, buy %d"),n.purchased,n.buy) end
+        return string.format(L("买够了，待收 %d","Bought · collect %d"),math.min(n.missing,n.purchased))
+    end
+    if n.bank>0 then return string.format(L("银行可取 %d","Bank: %d"),math.min(n.bank,n.missing)) end
+    if n.mail>0 then return string.format(L("邮箱可领 %d","Mail: %d"),math.min(n.mail,n.missing)) end
+    return string.format(L("还缺 %d","Need %d"),n.missing)
 end
 function P.MarkPending()
     if P.db then for _,p in pairs(P.db.shipments) do p.review=true end end

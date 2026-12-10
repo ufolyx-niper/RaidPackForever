@@ -4,6 +4,10 @@ https://docs.google.com/spreadsheets/d/1_Al1qqk38XgaKc8MMT7aEtSJ2qYOwmYZEXDTD64S
 Forever consumables: https://maxdps.com/forever/consumables
 Raid Consumables Planner 1.0.0, Danek
 https://www.curseforge.com/wow/addons/raid-consumables-planner/files/10031115
+Forever stacks and Legacy data:
+https://everlookdb.com/item/17030/ankh
+https://zephras.com/data/forever/enUS/talents/1.60.1.71346.json
+https://www.60.tools/guides/raid-consumables
 The following notice applies to material referenced from Raid Consumables Planner.
 MIT License
 

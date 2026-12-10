@@ -1,7 +1,8 @@
 local _,P=...
 local L=P.L
 local win,body,scroll,rows,used
-local draft,editing,selected,mode,expanded,bagsOnly,confirm
+local owner,selected,mode,bagsOnly,confirm,undo,pendingKey,pendingQty
+local fieldVisible
 local query=""
 local function text(parent,x,y,w,h,value,size)
     local f=parent:CreateFontString(nil,"OVERLAY",size or "GameFontHighlight")
@@ -25,7 +26,15 @@ end
 local function bg(parent,r,g,b,a)
     local t=parent:CreateTexture(nil,"BACKGROUND");t:SetAllPoints();t:SetColorTexture(r,g,b,a);return t
 end
-local function line(label,right,fn,icon,colour,section)
+local function guarded(fn)
+    if not fn then return end
+    local list=owner
+    return function(...)
+        if P.Active()==list then return fn(...) end
+        P.Refresh()
+    end
+end
+local function line(label,right,fn,icon,colour,section,editable)
     used=used+1
     local b=rows[used]
     if not b then
@@ -38,40 +47,37 @@ local function line(label,right,fn,icon,colour,section)
         b:SetHighlightTexture("Interface/QuestFrame/UI-QuestTitleHighlight","ADD")
         rows[used]=b
     end
+    if b.controls and not editable then
+        for _,w in pairs(b.controls) do w:Hide() end
+        b.bound=nil
+    end
+    if b.columns then for _,w in ipairs(b.columns) do w:Hide() end end
+    b.label:SetWidth(315)
     b.icon:SetTexture(icon);b.label:SetText(label);b.right:SetText(right or "")
     b.label:ClearAllPoints();b.label:SetPoint("TOPLEFT",icon and 34 or 12,0)
     if section then b.label:SetTextColor(.54,.84,.78) else b.label:SetTextColor(.94,.96,.96) end
     b.right:SetTextColor(unpack(colour or {0.76,0.82,0.84}))
     b:EnableMouse(fn~=nil)
-    b:SetScript("OnClick",fn);b:Show()
+    b:SetScript("OnClick",guarded(fn));b:Show()
+    return b
 end
 local function itemIcon(id)
     return C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id) or 134400
 end
 local lastPage
 local function draw() P.Refresh() end
-local function enterEdit(list,g)
-    draft=P.Copy(list);editing=g;mode="edit";confirm=nil
-end
 local function endEdit()
-    draft=nil;editing=nil;selected=nil;mode=nil;confirm=nil
-end
-local function addRow(key)
-    if not P.NewRow(key) then P.Say(L("请输入有效的物品 ID。","Enter a valid item ID."));return end
-    if not P.Add(draft,key) then P.Say(L("清单已有此物品。","This item is already on the list."));return end
-    mode="edit";selected=key;draw()
+    owner=nil;selected=nil;mode=nil;confirm=nil;undo=nil;pendingKey=nil
 end
 local function displayName(list,g)
-    local fallback=(list.role and P.labels[list.role]) or L("选择推荐","Choose recommendations")
+    local fallback=(list.role and P.labels[list.role]) or L("备货","Supplies")
     return (list.name~="" and list.name or fallback).."  ·  "..string.format(L("天赋 %d","Talent group %d"),g)
-end
-local function qtyLabel(n,total)
-    return n.." / "..total
 end
 local function buttonSet(b,label,fn)
     if label then b:SetText(label);b:SetScript("OnClick",fn);b:Show() else b:Hide() end
 end
 local function setField(label,value,apply,numeric,action)
+    fieldVisible=true
     win.fieldLabel:SetText(label);win.entry:Show();win.apply:Show()
     win.apply:SetText(action or L("应用","Apply"))
     if win.fieldKey~=label or not win.entry:HasFocus() then win.entry:SetText(tostring(value or "")) end
@@ -80,59 +86,49 @@ local function setField(label,value,apply,numeric,action)
         local v=win.entry:GetText()
         win.entry:ClearFocus();apply(v)
     end
-    win.entry:SetScript("OnEnterPressed",saveField);win.apply:SetScript("OnClick",saveField)
+    local submit=guarded(saveField)
+    win.entry:SetScript("OnEnterPressed",submit);win.apply:SetScript("OnClick",submit)
 end
 local function clearField()
     win.fieldLabel:SetText("");win.entry:Hide();win.apply:Hide();win.fieldKey=nil
 end
 local function detail(list,g,row)
     local n=P.Numbers(row,bagsOnly)
-    win.sub:SetText((draft and L("编辑中  ·  ","Editing draft  ·  ") or "")..
+    win.sub:SetText(
         string.format(L("背包 %d / 目标 %d     还缺 %d","In bags %d / Target %d     Short by %d"),n.bags,row.quantity,n.missing))
     local function stored(value,known)
         if known then return tostring(value) end
         if value>0 then return string.format(L("至少 %d","At least %d"),value) end
         return L("暂无记录","No record yet")
     end
-    if not draft then
-        line(L("建议购买","Suggested purchase"),n.review and L("请先核对邮箱","Check your mailbox") or tostring(n.buy),nil,nil,{1,.81,.48},true)
-        line(L("银行库存","In bank"),stored(n.bank,n.bankKnown))
-        line(L("邮箱库存","In mailbox"),stored(n.mail,n.mailKnown))
-        if n.transit>0 then line(L("已买待收","Purchased, awaiting delivery"),tostring(n.transit)) end
-    end
-    line(draft and L("选择可计入的物品","Choose allowed items") or L("背包中的物品","Items in bags"),"",nil,nil,nil,true)
-    for _,id in ipairs(P.IDs(row)) do
-        line(P.Name(id),string.format("%s   ×%d",row.disabled[id] and L("未计入","Excluded") or L("已计入","Included"),P.bags[id] or 0),
-            draft and function()
-                if not row.disabled[id] then
-                    local other=false
-                    for _,k in ipairs(P.IDs(row)) do if k~=id and not row.disabled[k] then other=true end end
-                    if not other then return P.Say(L("请至少保留一种物品。","Keep at least one item.")) end
-                end
-                row.disabled[id]=not row.disabled[id] or nil;draw()
-            end or nil,itemIcon(id))
-    end
-    if draft then
-        setField(L("目标数量","Target quantity"),row.quantity,function(v)
-            local q=tonumber(v)
-            if q and q==math.floor(q) and q>=1 and q<=9999 then row.quantity=q;draw() else P.Say(L("数量范围为 1 至 9999。","Enter a quantity between 1 and 9999.")) end
-        end,true)
-        line(L("移除此项","Remove item"),"",function()
-            for i,entry in ipairs(draft.rows) do if entry==row then table.remove(draft.rows,i);break end end
-            selected=nil;draw()
-        end)
-    else
-        clearField()
-        line(L("购买时扣除银行和邮箱库存","Deduct bank and mail when shopping"),bagsOnly and L("关闭","Off") or L("开启","On"),function() bagsOnly=not bagsOnly;draw() end)
-        if n.review then
-            line(L("已核对邮箱和背包","Checked mail and bags"),confirm=="ledger" and L("确认清除","Confirm clear") or L("清除在途记录","Clear purchase record"),function()
-                if confirm~="ledger" then confirm="ledger" else
-                    for _,id in ipairs(P.IDs(row)) do if not row.disabled[id] then P.db.shipments[id]=nil end end
-                    confirm=nil
-                end
-                draw()
-            end)
+    line(L("建议购买","Suggested purchase"),n.review and L("请先核对邮箱","Check your mailbox") or tostring(n.buy),nil,nil,{1,.81,.48},true)
+    line(L("银行库存","In bank"),stored(n.bank,n.bankKnown))
+    line(L("邮箱库存","In mailbox"),stored(n.mail,n.mailKnown))
+    if n.transit>0 then line(L("已买待收","Purchased, awaiting delivery"),tostring(n.transit)) end
+    if #P.IDs(row)>1 then
+        line(L("可用替代品","Allowed alternatives"),"",nil,nil,nil,true)
+        for _,id in ipairs(P.IDs(row)) do
+            line(P.Name(id),string.format(L("%s   背包 %d","%s   In bags: %d"),row.disabled[id] and L("未计入","Excluded") or L("已计入","Included"),P.bags[id] or 0),
+                function()
+                    if not row.disabled[id] then
+                        local other=false
+                        for _,k in ipairs(P.IDs(row)) do if k~=id and not row.disabled[k] then other=true end end
+                        if not other then return P.Say(L("请至少保留一种物品。","Keep at least one item.")) end
+                    end
+                    row.disabled[id]=not row.disabled[id] or nil;draw()
+                end,itemIcon(id))
         end
+    end
+    clearField()
+    line(L("购买时扣除银行和邮箱库存","Deduct bank and mail when shopping"),bagsOnly and L("关闭","Off") or L("开启","On"),function() bagsOnly=not bagsOnly;draw() end)
+    if n.review then
+        line(L("已核对邮箱和背包","Checked mail and bags"),confirm=="ledger" and L("确认清除","Confirm clear") or L("清除在途记录","Clear purchase record"),function()
+            if confirm~="ledger" then confirm="ledger" else
+                for _,id in ipairs(P.IDs(row)) do if not row.disabled[id] then P.db.shipments[id]=nil end end
+                confirm=nil
+            end
+            draw()
+        end)
     end
 end
 local function options(list,g)
@@ -153,7 +149,7 @@ local function options(list,g)
     line(L("恢复清单位置和大小","Reset tracker layout"),"",function() P.ResetTracker();draw() end)
     section("提醒","Reminders")
     toggle(L("角色提醒","Character reminders"),P.db,"enabled")
-    toggle(L("本天赋提醒","Talent group reminders"),list,"enabled")
+    line(L("本天赋提醒","Talent group reminders"),P.Muted(g) and L("关闭","Off") or L("开启","On"),function() P.db.muted[g]=not P.Muted(g);draw();P.Changed() end)
     toggle(L("备齐时提示","Notify when stocked"),P.db,"green")
     toggle(L("提示音","Play sound"),P.db,"sound")
     section("入口与库存来源","Access and inventory")
@@ -161,135 +157,240 @@ local function options(list,g)
         P.db.hideMini=not P.db.hideMini;P.UpdateMini();draw()
     end)
     line("Syndicator",Syndicator and L("已加载","Loaded") or L("可选 · 银行与邮箱库存","Optional · bank and mail"))
-    line(L("恢复本天赋推荐","Restore recommendations"),"",function() enterEdit(list,g);mode="roles";draw() end)
+    line(L("恢复当前清单推荐","Restore recommendations"),"",function() mode="roles";confirm=nil;draw() end)
 end
+local function changed()
+    P.CancelSearch()
+    P.Changed()
+    draw()
+end
+local function homeRow(list,row)
+    local n=P.Numbers(row,bagsOnly)
+    local function current()
+        if P.Active()~=list then return false end
+        for _,r in ipairs(list.rows) do if r==row then return true end end
+        return false
+    end
+    local b=line(P.Label(row),"",function() selected=row.key;draw() end,itemIcon(P.IDs(row)[1]),nil,nil,true)
+    if not b.controls then
+        local c={}
+        b.controls=c
+        c.bags=text(b,180,0,38,29,"")
+        c.minus=button(b,225,2,25,25,"−")
+        c.entry=box(b,258,2,46);c.entry:SetNumeric(true);c.entry:SetMaxLetters(5)
+        c.plus=button(b,308,2,25,25,"+")
+        c.apply=button(b,337,2,32,25,"✓")
+        c.slots=text(b,377,0,37,29,"")
+        c.need=text(b,414,0,130,29,"")
+        c.remove=button(b,545,2,59,25,L("移除","Remove"))
+    end
+    local c=b.controls
+    b.label:SetWidth(140)
+    for _,w in pairs(c) do w:Show() end
+    if b.bound~=row then c.entry:ClearFocus() end
+    b.bound=row
+    if not c.entry:HasFocus() then c.entry:SetText(tostring(row.quantity)) end
+    c.bags:SetText(tostring(n.bags));c.slots:SetText(tostring(P.PackSlots(row) or "?"))
+    c.need:SetText(P.Restock(n))
+    local function save(value)
+        if not current() then return end
+        if not P.Quantity(row,value) then
+            c.entry:SetFocus();win.sub:SetText(L("请输入 1 至 9999 的整数。","Enter a whole number from 1 to 9999."));return
+        end
+        c.entry:ClearFocus();c.entry:SetText(tostring(row.quantity));undo=nil;changed()
+    end
+    c.minus:SetScript("OnClick",function() save(math.max(1,row.quantity-1)) end)
+    c.plus:SetScript("OnClick",function() save(math.min(9999,row.quantity+1)) end)
+    c.entry:SetScript("OnEnterPressed",function() save(c.entry:GetText()) end)
+    c.entry:SetScript("OnEscapePressed",function() c.entry:SetText(tostring(row.quantity));c.entry:ClearFocus() end)
+    c.apply:SetScript("OnClick",function() save(c.entry:GetText()) end)
+    c.remove:SetScript("OnClick",function()
+        if not current() then return end
+        for i,r in ipairs(list.rows) do
+            if r==row then
+                table.remove(list.rows,i)
+                list.omit=list.omit or {};list.omit[row.key]=true
+                undo={list=list,row=row,index=i}
+                break
+            end
+        end
+        changed()
+    end)
+end
+
+local function navigate(nextMode) mode=nextMode;selected=nil;confirm=nil;pendingKey=nil;draw() end
+local function home() navigate(nil) end
+local function templatePage(list,g,profile,top)
+    top(3,L("返回清单","Back to list"),home)
+    local function choice(key,label,role,source)
+        local count=source and #source.rows or #P.Recommend(role,profile)
+        line(label,confirm==key and L("确认替换","Confirm replacement") or string.format(L("%d 项","%d items"),count),function()
+            if confirm~=key then confirm=key;draw();return end
+            if source then P.CopyRows(list,source) else P.ApplyPreset(list,role,profile) end
+            list.pending=nil;undo=nil;P.CancelSearch();home();P.Changed()
+        end)
+        if confirm==key then
+            local preview=source
+            if not preview then preview={};P.ApplyPreset(preview,role,profile) end
+            for _,r in ipairs(preview.rows) do line("    "..P.Label(r),tostring(r.quantity)) end
+        end
+    end
+    if mode=="roles" and profile=="daily" then
+        choice("daily",L("日常推荐","Daily supplies"),list.role)
+    elseif mode=="roles" then
+        for _,role in ipairs(P.Roles()) do choice(role,P.labels[role],role) end
+    else
+        for slot=1,10 do
+            local source=P.Store(profile)[slot]
+            if slot~=g and source then choice(slot,displayName(source,slot),nil,source) end
+        end
+        if used==0 then line(L("尚无其他天赋清单","No other talent group lists yet")) end
+    end
+end
+local function catalogPage(list,g,profile,top)
+    win.heading:SetText(profile=="daily" and L("添加到日常","Add to Daily") or L("添加到团本","Add to Raid"))
+    top(3,L("返回清单","Back to list"),home)
+    if pendingKey then
+        local candidate=P.NewRow(pendingKey)
+        line(P.Label(candidate),tostring(P.Stack(P.IDs(candidate)[1]) or "?")..L(" 个一组"," per stack"))
+        setField(L("准备带","Target quantity"),pendingQty,function(v)
+            if not P.Quantity(candidate,v) then win.entry:SetFocus();win.sub:SetText(L("请输入 1 至 9999 的整数。","Enter a whole number from 1 to 9999."));return end
+            if not P.Add(list,candidate.key) then win.sub:SetText(L("清单已有此物品。","Already on this list"));return end
+            list.rows[#list.rows]=candidate;list.pending=nil;undo=nil;home();changed()
+        end,true,L("添加","Add"))
+        top(4,L("重新选择","Choose another"),function() pendingKey=nil;draw() end)
+    else
+        local occupied={}
+        for _,r in ipairs(list.rows) do for _,id in ipairs(P.IDs(r)) do occupied[id]=true end end
+        local function pick(candidate)
+            for _,id in ipairs(P.IDs(candidate)) do
+                if occupied[id] then win.sub:SetText(L("清单已有此物品。","Already on this list"));return end
+            end
+            local size=P.Stack(P.IDs(candidate)[1])
+            pendingKey=candidate.key
+            pendingQty=profile=="daily" and (size or "") or candidate.quantity
+            draw()
+        end
+        setField(L("名称、ID 或链接","Name, ID or link"),query,function(v)
+            local id=tonumber(v:match("item:(%d+)") or v:match("^%s*(%d+)%s*$"))
+            if id then
+                local candidate=P.NewRow("item"..id)
+                if candidate then pick(candidate) else win.sub:SetText(L("物品 ID 无效","Invalid item ID")) end
+            else query=v:lower();draw() end
+        end,false,L("搜索","Search"))
+        local offered={}
+        local function offer(key)
+            if offered[key] then return end
+            offered[key]=true
+            local candidate=P.NewRow(key)
+            local words={P.Label(candidate)}
+            local exists=false
+            for _,id in ipairs(P.IDs(candidate)) do
+                words[#words+1]=P.Name(id);exists=exists or occupied[id]
+            end
+            if table.concat(words," "):lower():find(query,1,true) then
+                line(words[1],exists and L("已在清单","Already on this list") or L("选择","Choose"),
+                    not exists and function() pick(candidate) end or nil,itemIcon(P.IDs(candidate)[1]))
+            end
+        end
+        for _,key in ipairs(P.ClassCatalog()) do offer(key) end
+        for _,key in ipairs(P.catalogOrder) do offer(key) end
+        if used==0 then line(L("没有匹配项，可输入物品链接或 ID","No match. Enter an item link or ID.")) end
+    end
+end
+local function checklistPage(list,g,profile,top)
+    top(3,profile=="daily" and L("添加到日常","Add to Daily") or L("添加到团本","Add to Raid"),function() query="";navigate("catalog") end)
+    top(4,L("设置","Settings"),function() navigate("settings") end)
+    local total=0
+    for _,r in ipairs(list.rows) do
+        local slots=P.PackSlots(r)
+        if not slots then total=nil;break end
+        total=total+slots
+    end
+    win.sub:SetText(displayName(list,g).."    "..(total and string.format(L("预计占 %d 格","Uses %d bag slots"),total) or L("占格待确认","Bag slots: unknown")))
+    if not list.role and profile=="raid" then
+        line(L("选择团本职责","Choose your role"),"›",function() navigate("roles") end)
+    end
+    local header=line(L("物品","Item"),"")
+    if not header.columns then
+        header.columns={}
+        for _,col in ipairs({{180,45,L("背包","Bags")},{230,138,L("准备带","Target quantity")},{374,40,L("格数","Slots")},{416,115,L("补货","Restock")}}) do
+            header.columns[#header.columns+1]=text(header,col[1],0,col[2],29,col[3])
+        end
+    end
+    for _,w in ipairs(header.columns) do w:Show() end
+    for _,r in ipairs(list.rows) do homeRow(list,r) end
+    if undo and undo.list==list then
+        line(P.Label(undo.row),L("撤销移除","Undo removal"),function()
+            if P.Add(list,undo.row.key) then
+                table.remove(list.rows)
+                table.insert(list.rows,math.min(undo.index,#list.rows+1),undo.row)
+                list.omit[undo.row.key]=nil
+            end
+            undo=nil;changed()
+        end)
+    end
+end
+
 function P.Refresh(resetScroll)
     if mode~="settings" and P.IsTrackerPreview() then P.TrackerPreview(false) else P.UpdateTracker() end
     if not win or not win:IsShown() then return end
-    local list,g=P.Active()
-    if editing and editing~=g then endEdit() end
+    local list,g,profile=P.Active()
+    if owner~=list then endEdit();owner=list end
     used=0
-    for _,b in ipairs(rows) do b:Hide() end
-    local page=table.concat({mode or "list",selected or "",tostring(g)},"/")
-    if resetScroll or page~=lastPage then scroll:SetVerticalScroll(0) end
+    local page=table.concat({mode or "list",selected or "",tostring(g),profile or ""},"/")
+    if page~=lastPage or resetScroll then scroll:SetVerticalScroll(0);win.entry:ClearFocus();win.fieldKey=nil end
     lastPage=page
-    local function top(i,label,fn) buttonSet(win.actions[i],label,fn) end
+    fieldVisible=false
+    local function top(i,label,fn)
+        buttonSet(win.actions[i],label,fn and function() if P.Active()==list then fn() else draw() end end)
+    end
     for i=1,4 do top(i) end
-    win.entry:SetNumeric(false)
     if not list then
-        clearField()
         win.heading:SetText(P.future and L("存档版本较新","Newer saved data") or L("等待读取当前天赋","Waiting for active talent group"))
-        win.sub:SetText("");body:SetHeight(1);return
-    end
-    local view=draft or list
-    win.heading:SetText(displayName(view,g))
-    win.sub:SetText(draft and L("编辑草稿","Editing draft") or list.enabled and P.db.enabled and L("提醒已开启","Reminders on") or L("提醒已暂停","Reminders paused"))
-    local row
-    for _,r in ipairs(view.rows) do if r.key==selected then row=r end end
-    if draft then
-        top(1,L("保存","Save"),function()
-            if win.entry:HasFocus() then win.entry:GetScript("OnEnterPressed")() end
-            if P.Commit(editing,draft) then endEdit();draw() end
-        end)
-        top(2,L("取消","Cancel"),function() endEdit();draw() end)
+        win.sub:SetText("")
     else
-        top(1,L("编辑清单","Edit list"),function() enterEdit(list,g);draw() end)
-        top(2,list.enabled and L("暂停本天赋","Mute spec") or L("启用本天赋","Unmute spec"),function() list.enabled=not list.enabled;draw() end)
-    end
-    if row then
-        if not draft then
-            top(2,L("编辑物品","Edit item"),function() enterEdit(list,g);draw() end)
+        local title=P.ProfileName(profile)
+        win.heading:SetText(title..L("清单"," checklist"))
+        win.sub:SetText(displayName(list,g))
+        local row
+        for _,r in ipairs(list.rows) do if r.key==selected then row=r end end
+        top(1,L("日常","Daily"),function() P.Switch("daily");home() end)
+        top(2,L("团本","Raid"),function() P.Switch("raid");home() end)
+        for i,key in ipairs({"daily","raid"}) do
+            if profile==key then win.actions[i]:SetBackdropColor(.10,.34,.32,1)
+            else win.actions[i]:SetBackdropColor(.09,.12,.15,1) end
+        end
+        if row then
+            win.heading:SetText(P.Label(row))
+            top(3,L("返回清单","Back to list"),home)
             if AuctionHouseFrame and AuctionHouseFrame:IsShown() then
-                top(1,L("在拍卖行搜索","Search Auction House"),function()
-                    local policy=bagsOnly;win:Hide();P.Search(row,policy)
-                end)
-            else
-                top(1,L("编辑物品","Edit item"),function() enterEdit(list,g);draw() end);top(2)
+                top(4,L("在拍卖行搜索","Search Auction House"),function() local policy=bagsOnly;win:Hide();P.Search(row,policy) end)
             end
-        end
-        top(3,L("返回清单","Back to list"),function() selected=nil;confirm=nil;draw() end)
-        win.heading:SetText(P.Label(row));detail(list,g,row)
-    elseif mode=="settings" then
-        clearField();options(list,g);win.heading:SetText(L("团本备货设置","Raid supplies settings"));win.sub:SetText(displayName(view,g))
-        top(1,L("返回清单","Back to list"),function() mode=nil;P.TrackerPreview(false);draw() end);top(2)
-    elseif mode=="roles" then
-        clearField()
-        top(3,L("返回清单","Back to list"),function() mode="edit";confirm=nil;draw() end)
-        for _,role in ipairs(P.roles) do
-            line(P.labels[role],confirm==role and L("确认替换草稿","Confirm replacement") or L("推荐清单","Recommended"),function()
-                if confirm==role then draft.role=role;draft.rows=P.Recommend(role);confirm=nil;mode="edit" else confirm=role end
-                draw()
-            end)
-        end
-    elseif mode=="catalog" then
-        win.heading:SetText(L("添加消耗品","Add supplies"));win.sub:SetText(displayName(view,g))
-        setField(L("搜索 / ID / 链接","Search / ID / link"),query,function(v)
-            local id=tonumber(v:match("item:(%d+)") or v:match("^%s*(%d+)%s*$"))
-            if id then addRow("item"..id) else query=v:lower();draw() end
-        end,false,L("搜索或添加","Search or add"))
-        for _,key in ipairs(P.catalogOrder) do
-            local candidate=P.NewRow(key)
-            local words={P.Label(candidate)}
-            for _,id in ipairs(P.IDs(candidate)) do table.insert(words,P.Name(id)) end
-            if table.concat(words," "):lower():find(query,1,true) then
-                line(P.Label(candidate),L("添加","Add"),function() addRow(key) end,itemIcon(P.IDs(candidate)[1]))
-            end
-        end
-        top(3,L("返回清单","Back to list"),function() mode="edit";draw() end)
-    elseif mode=="copy" then
-        clearField()
-        local found=false
-        for slot=1,10 do
-            local source=P.db.slots[slot]
-            if slot~=g and source then
-                found=true
-                line(displayName(source,slot),L("复制到草稿","Copy to draft"),function() P.CopyRows(draft,source);mode="edit";draw() end)
-            end
-        end
-        if not found then line(L("请先激活另一套天赋建立清单。","Activate another talent group to create its list first.")) end
-        top(3,L("返回清单","Back to list"),function() mode="edit";draw() end)
-    else
-        if draft then
-            setField(L("清单名称","List name"),draft.name,function(v) draft.name=v;draw() end)
-            top(3,L("添加物品","Add item"),function() query="";mode="catalog";draw() end)
-            top(4,L("复制其他清单","Copy from spec"),function() mode="copy";draw() end)
-            line(L("按职责选择推荐","Choose recommendations"),"",function() mode="roles";draw() end)
+            detail(list,g,row)
+        elseif mode=="settings" then
+            top(3,L("返回清单","Back to list"),home)
+            win.heading:SetText(title..L("清单设置"," checklist settings"))
+            options(list,g)
+            line(L("复制其他天赋清单","Copy from another talent group"),"",function() navigate("copy") end)
+            setField(L("清单名称","List name"),list.name,function(v) list.name=v;draw() end,false,L("保存名称","Save name"))
+        elseif mode=="roles" or mode=="copy" then
+            templatePage(list,g,profile,top)
+        elseif mode=="catalog" then
+            catalogPage(list,g,profile,top)
         else
-            clearField()
-            top(3,L("设置","Settings"),function() mode="settings";draw() end)
-            local count=0
-            for _,r in ipairs(view.rows) do if P.Numbers(r,false).missing>0 then count=count+1 end end
-            win.heading:SetText(count>0 and string.format(L("还缺 %d 项消耗品","%d supplies missing"),count) or #view.rows>0 and L("团本消耗品已备齐","Ready for raid") or L("团本备货清单","Raid supplies"))
-            win.sub:SetText(displayName(view,g).."    ·    "..(list.enabled and P.db.enabled and L("提醒开启","Reminders on") or L("提醒暂停","Reminders paused")))
-        end
-        local ready={}
-        line(L("物品","Item"),L("背包 / 目标       缺口","In bags / Target       Shortfall"),nil,nil,nil,true)
-        local function show(r,n)
-            local state=n.missing==0 and L("已齐","Stocked") or string.format(L("缺 %d","Need %d"),n.missing)
-            line(P.Label(r),qtyLabel(n.bags,r.quantity).."     "..state,function() selected=r.key;draw() end,
-                itemIcon(P.IDs(r)[1]),n.missing==0 and {.49,.86,.63} or {1,.80,.44})
-        end
-        for _,r in ipairs(view.rows) do
-            local n=P.Numbers(r,bagsOnly)
-            if n.missing==0 and not draft then table.insert(ready,r) else show(r,n) end
-        end
-        if #ready>0 then
-            line(L("已备齐","Stocked").." ("..#ready..")",expanded and "−" or "+",function() expanded=not expanded;draw() end)
-            if expanded then for _,r in ipairs(ready) do show(r,P.Numbers(r,bagsOnly)) end end
-        end
-        if #view.rows==0 and not draft then
-            line(L("选择起始推荐","Choose a starting list"),"",function() enterEdit(list,g);mode="roles";draw() end)
+            checklistPage(list,g,profile,top)
         end
     end
+    for i=used+1,#rows do rows[i]:Hide();rows[i].bound=nil end
     body:SetHeight(math.max(1,used*31))
-    local catalog=mode=="catalog" and not row
-    scroll:ClearAllPoints();scroll:SetPoint("TOPLEFT",21,catalog and -151 or -115)
-    local height=math.max(100,math.min(used*31,catalog and 215 or 252))
-    scroll:SetHeight(height)
-    local y=catalog and 113 or 128+height
-    win:SetHeight((catalog and 151 or 115)+height+(win.entry:IsShown() and not catalog and 58 or 20))
+    if not fieldVisible then clearField() end
+    local field=fieldVisible
+    scroll:ClearAllPoints();scroll:SetPoint("TOPLEFT",21,field and -151 or -115)
+    local height=math.max(100,math.min(used*31,252))
+    scroll:SetHeight(height);win:SetHeight((field and 151 or 115)+height+20)
     for _,entry in ipairs({{win.fieldLabel,22},{win.entry,170},{win.apply,500}}) do
-        entry[1]:ClearAllPoints();entry[1]:SetPoint("TOPLEFT",entry[2],-y)
+        entry[1]:ClearAllPoints();entry[1]:SetPoint("TOPLEFT",entry[2],-113)
     end
 end
 function P.Open()
@@ -301,7 +402,7 @@ function P.Open()
         win:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Buttons/WHITE8X8",edgeSize=1})
         win:SetBackdropColor(.045,.066,.083,.98);win:SetBackdropBorderColor(.24,.36,.39)
         win.heading=text(win,22,12,450,32,"","GameFontNormalLarge")
-        win.sub=text(win,22,45,450,18,"");win.sub:SetTextColor(.55,.79,.78)
+        win.sub=text(win,22,45,620,18,"");win.sub:SetTextColor(.55,.79,.78)
         local close=CreateFrame("Button",nil,win,"UIPanelCloseButton");close:SetPoint("TOPRIGHT",-5,-5)
         close:SetScript("OnClick",function() win:Hide() end)
         win.actions={}
@@ -318,7 +419,7 @@ function P.Open()
     win:Show();draw()
 end
 function P.OpenChecklist()
-    if not draft then mode=nil;selected=nil;confirm=nil;P.TrackerPreview(false) end
+    mode=nil;selected=nil;confirm=nil;P.TrackerPreview(false)
     P.Open()
 end
 function P.RegisterSettings()

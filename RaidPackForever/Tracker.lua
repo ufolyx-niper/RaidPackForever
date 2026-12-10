@@ -3,7 +3,7 @@ local L = P.L
 local panel, title, lock, footer
 local rows = {}
 local limit = 5
-local width = 356
+local width = 418
 local dragging, preview
 
 function P.TrackerSettings()
@@ -74,7 +74,7 @@ local function build()
         P.Refresh()
     end)
     local columns=label(panel,137,32,width-149,17,"GameFontHighlightSmall","RIGHT")
-    columns:SetText(L("背包 / 目标       缺口","In bags / Target       Shortfall"))
+    columns:SetText(L("背包 / 目标       补货","In bags / Target       Restock"))
     columns:SetTextColor(.63,.72,.73)
     panel.columns=columns
     for i=1,limit do
@@ -86,7 +86,7 @@ local function build()
         row.icon=icon
         row.name=label(row,25,0,187,23,"GameFontHighlight")
         row.qty=label(row,216,0,61,23,"GameFontHighlight","RIGHT")
-        row.need=label(row,280,0,58,23,"GameFontHighlight","RIGHT")
+        row.need=label(row,278,0,width-297,23,"GameFontHighlight","RIGHT")
         row.need:SetTextColor(1,.77,.41)
         row:EnableMouse(false)
         rows[i]=row
@@ -103,8 +103,8 @@ function P.UpdateTracker()
     local s=P.TrackerSettings()
     local combat=P.trackerCombat or InCombatLockdown()
     if combat then preview=false end
-    local list=P.Active()
-    local live=s and list and s.show~=false and P.db.enabled and list.enabled and #list.rows>0
+    local list,_,profile=P.Active()
+    local live=s and list and s.show~=false and P.db.enabled and not P.Muted() and #list.rows>0
     local function hide()
         finishDrag()
         if panel then panel:Hide() end
@@ -113,15 +113,15 @@ function P.UpdateTracker()
     local entries,total={},0
     local items=preview and {P.NewRow("wisdom"),P.NewRow("mana")} or list.rows
     for i,item in ipairs(items) do
-        local ids=P.IDs(item)
-        local have,first=0,nil
-        for _,id in ipairs(ids) do
-            if not item.disabled[id] then have=have+(P.bags[id] or 0);first=first or id end
-        end
-        if preview then have=i-1 end
-        if have<item.quantity then
+        local n=P.Numbers(item,false)
+        if preview then n={bags=i-1,missing=item.quantity-i+1,purchased=0,bank=0,mail=0} end
+        if n.missing>0 then
             total=total+1
-            if total<=limit then entries[total]={item=item,id=first,have=have} end
+            if total<=limit then
+                local iconID
+                for _,id in ipairs(P.IDs(item)) do if not item.disabled[id] then iconID=id;break end end
+                entries[total]={item=item,id=iconID,n=n}
+            end
         end
     end
     if total==0 and not P.db.green then hide();return end
@@ -131,7 +131,7 @@ function P.UpdateTracker()
     panel.columns:SetShown(total>0)
     title:SetTextColor(total==0 and .55 or .66,total==0 and .90 or .93,total==0 and .57 or .87)
     title:SetText(preview and L("屏幕清单预览","Tracker preview") or
-        (total==0 and L("团本备货已齐","Ready for raid") or string.format(L("团本备货  ·  缺 %d 项","Raid supplies  ·  %d missing"),total)))
+        (P.ProfileName(profile).."  ·  "..(total==0 and L("已备齐","Stocked") or string.format(L("待备 %d 项","%d to pack"),total))))
     lock:SetText(s.locked==false and L("锁定","Lock") or L("解锁","Unlock"))
     for i,row in ipairs(rows) do
         local e=entries[i]
@@ -139,8 +139,8 @@ function P.UpdateTracker()
         if e then
             row.icon:SetTexture(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.id) or 134400)
             row.name:SetText(P.Label(e.item))
-            row.qty:SetText(e.have.." / "..e.item.quantity)
-            row.need:SetText(string.format(L("缺 %d","Need %d"),e.item.quantity-e.have))
+            row.qty:SetText(e.n.bags.." / "..e.item.quantity)
+            row.need:SetText(P.Restock(e.n))
         end
     end
     local more=total-limit
