@@ -85,13 +85,15 @@ local function handle(_,event,arg)
     end
     if not P.db then return end
     if event=="PLAYER_LOGIN" then
+        P.trackerReady=true
         P.MarkPending();P.InstallAH();P.UpdateMini()
         if P.db.awaiting then P.waiting=P.db.awaiting;P.db.awaiting=nil;P.PurchaseResult("unknown") end
         if P.repaired then P.Say(L("已整理重复的物品条目。","Duplicate list entries were repaired.")) end
         entered()
     elseif event=="PLAYER_LOGOUT" then P.db.awaiting=P.waiting
     elseif event=="AUCTION_HOUSE_SHOW" then P.InstallAH();P.Scan();updateDock()
-    elseif event=="AUCTION_HOUSE_CLOSED" then P.CancelSearch();if dock then dock:Hide() end
+        P.Refresh()
+    elseif event=="AUCTION_HOUSE_CLOSED" then P.CancelSearch();if dock then dock:Hide() end;P.Changed()
     elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then P.PurchaseResult("ok");P.Changed()
     elseif event=="COMMODITY_PURCHASE_FAILED" then P.PurchaseResult("failed");P.Changed()
     elseif event=="MAIL_SHOW" then
@@ -107,7 +109,9 @@ local function handle(_,event,arg)
     elseif event=="BANKFRAME_OPENED" then
         if Syndicator and Syndicator.API and Syndicator.API.IsReady and Syndicator.API.IsReady() then P.db.bankSeen=true end
         C_Timer.After(.4,function() location(true);P.Changed() end)
+    elseif event=="PLAYER_REGEN_DISABLED" then P.trackerCombat=true;P.UpdateTracker();P.Changed()
     elseif event=="PLAYER_REGEN_ENABLED" then
+        P.trackerCombat=false
         if P.deferred and IsInRaid() then notify(P.deferred) end
         P.deferred=nil;P.Changed()
     elseif event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_SPECIALIZATION_CHANGED" or event=="ACTIVE_COMBAT_CONFIG_CHANGED" or event=="PLAYER_ENTERING_WORLD" or event=="GROUP_ROSTER_UPDATE" then
@@ -117,7 +121,8 @@ end
 for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_LOGOUT","PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED",
     "ACTIVE_TALENT_GROUP_CHANGED","ACTIVE_COMBAT_CONFIG_CHANGED","PLAYER_SPECIALIZATION_CHANGED","GROUP_ROSTER_UPDATE",
     "GET_ITEM_INFO_RECEIVED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","COMMODITY_PURCHASE_SUCCEEDED","COMMODITY_PURCHASE_FAILED",
-    "MAIL_SHOW","MAIL_INBOX_UPDATE","MAIL_CLOSED","BANKFRAME_OPENED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED"}) do
+    "MAIL_SHOW","MAIL_INBOX_UPDATE","MAIL_CLOSED","BANKFRAME_OPENED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",
+    "UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
     pcall(frame.RegisterEvent,frame,event)
 end
 frame:SetScript("OnEvent",handle)

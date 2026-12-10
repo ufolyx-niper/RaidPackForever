@@ -7,9 +7,15 @@ local function text(parent,x,y,w,h,value,size)
     local f=parent:CreateFontString(nil,"OVERLAY",size or "GameFontHighlight")
     f:SetPoint("TOPLEFT",x,-y);f:SetSize(w,h);f:SetJustifyH("LEFT");f:SetText(value);return f
 end
-local function button(parent,x,y,w,h,value,fn)
-    local b=CreateFrame("Button",nil,parent,"UIPanelButtonTemplate")
-    b:SetPoint("TOPLEFT",x,-y);b:SetSize(w,h);b:SetText(value);b:SetScript("OnClick",fn);return b
+local function button(parent,x,y,w,h,value,fn,primary)
+    local b=CreateFrame("Button",nil,parent,"BackdropTemplate")
+    b:SetPoint("TOPLEFT",x,-y);b:SetSize(w,h)
+    b:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Buttons/WHITE8X8",edgeSize=1})
+    if primary then b:SetBackdropColor(.10,.34,.32,1);b:SetBackdropBorderColor(.28,.64,.56,1)
+    else b:SetBackdropColor(.09,.12,.15,1);b:SetBackdropBorderColor(.21,.27,.30,1) end
+    b:SetNormalFontObject("GameFontHighlight")
+    b:SetHighlightTexture("Interface/QuestFrame/UI-QuestTitleHighlight","ADD")
+    b:SetText(value);b:SetScript("OnClick",fn);return b
 end
 local function box(parent,x,y,w)
     local e=CreateFrame("EditBox",nil,parent,"InputBoxTemplate")
@@ -19,7 +25,7 @@ end
 local function bg(parent,r,g,b,a)
     local t=parent:CreateTexture(nil,"BACKGROUND");t:SetAllPoints();t:SetColorTexture(r,g,b,a);return t
 end
-local function line(label,right,fn,icon,colour)
+local function line(label,right,fn,icon,colour,section)
     used=used+1
     local b=rows[used]
     if not b then
@@ -27,19 +33,23 @@ local function line(label,right,fn,icon,colour)
         b:SetPoint("TOPLEFT",0,-(used-1)*31)
         bg(b,.10,.14,.17,used%2==0 and .92 or .72)
         b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetPoint("LEFT",5,0);b.icon:SetSize(22,22)
-        b.label=text(b,34,0,375,29,"")
-        b.right=text(b,404,0,202,29,"");b.right:SetJustifyH("RIGHT")
+        b.label=text(b,34,0,315,29,"")
+        b.right=text(b,352,0,240,29,"");b.right:SetJustifyH("RIGHT")
         b:SetHighlightTexture("Interface/QuestFrame/UI-QuestTitleHighlight","ADD")
         rows[used]=b
     end
     b.icon:SetTexture(icon);b.label:SetText(label);b.right:SetText(right or "")
+    b.label:ClearAllPoints();b.label:SetPoint("TOPLEFT",icon and 34 or 12,0)
+    if section then b.label:SetTextColor(.54,.84,.78) else b.label:SetTextColor(.94,.96,.96) end
     b.right:SetTextColor(unpack(colour or {0.76,0.82,0.84}))
+    b:EnableMouse(fn~=nil)
     b:SetScript("OnClick",fn);b:Show()
 end
 local function itemIcon(id)
     return C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id) or 134400
 end
-local function draw() P.Refresh(true) end
+local lastPage
+local function draw() P.Refresh() end
 local function enterEdit(list,g)
     draft=P.Copy(list);editing=g;mode="edit";confirm=nil
 end
@@ -61,8 +71,9 @@ end
 local function buttonSet(b,label,fn)
     if label then b:SetText(label);b:SetScript("OnClick",fn);b:Show() else b:Hide() end
 end
-local function setField(label,value,apply,numeric)
+local function setField(label,value,apply,numeric,action)
     win.fieldLabel:SetText(label);win.entry:Show();win.apply:Show()
+    win.apply:SetText(action or L("应用","Apply"))
     if win.fieldKey~=label or not win.entry:HasFocus() then win.entry:SetText(tostring(value or "")) end
     win.fieldKey=label;win.entry:SetNumeric(numeric or false)
     local function saveField()
@@ -76,10 +87,20 @@ local function clearField()
 end
 local function detail(list,g,row)
     local n=P.Numbers(row,bagsOnly)
-    line(L("随身 / 目标","In bags / target"),qtyLabel(n.bags,row.quantity))
-    line(L("银行 · 邮箱（库存记录）","Bank · mail (recorded stock)"),
-        (n.bankKnown and n.bank or n.bank>0 and n.bank.."+" or "?").."   ·   "..(n.mailKnown and n.mail or n.mail>0 and n.mail.."+" or "?"))
-    line(L("在途 · 建议购买","In transit · suggested purchase"),n.review and L("待核对","Needs review") or n.transit.."   ·   "..n.buy)
+    win.sub:SetText((draft and L("编辑中  ·  ","Editing draft  ·  ") or "")..
+        string.format(L("背包 %d / 目标 %d     还缺 %d","In bags %d / Target %d     Short by %d"),n.bags,row.quantity,n.missing))
+    local function stored(value,known)
+        if known then return tostring(value) end
+        if value>0 then return string.format(L("至少 %d","At least %d"),value) end
+        return L("暂无记录","No record yet")
+    end
+    if not draft then
+        line(L("建议购买","Suggested purchase"),n.review and L("请先核对邮箱","Check your mailbox") or tostring(n.buy),nil,nil,{1,.81,.48},true)
+        line(L("银行库存","In bank"),stored(n.bank,n.bankKnown))
+        line(L("邮箱库存","In mailbox"),stored(n.mail,n.mailKnown))
+        if n.transit>0 then line(L("已买待收","Purchased, awaiting delivery"),tostring(n.transit)) end
+    end
+    line(draft and L("选择可计入的物品","Choose allowed items") or L("背包中的物品","Items in bags"),"",nil,nil,nil,true)
     for _,id in ipairs(P.IDs(row)) do
         line(P.Name(id),string.format("%s   ×%d",row.disabled[id] and L("未计入","Excluded") or L("已计入","Included"),P.bags[id] or 0),
             draft and function()
@@ -102,7 +123,7 @@ local function detail(list,g,row)
         end)
     else
         clearField()
-        line(L("采购计算","Shopping totals"),bagsOnly and L("仅按随身","Bags only") or L("含银行和邮箱","Include bank and mail"),function() bagsOnly=not bagsOnly;draw() end)
+        line(L("购买时扣除银行和邮箱库存","Deduct bank and mail when shopping"),bagsOnly and L("关闭","Off") or L("开启","On"),function() bagsOnly=not bagsOnly;draw() end)
         if n.review then
             line(L("已核对邮箱和背包","Checked mail and bags"),confirm=="ledger" and L("确认清除","Confirm clear") or L("清除在途记录","Clear purchase record"),function()
                 if confirm~="ledger" then confirm="ledger" else
@@ -112,23 +133,30 @@ local function detail(list,g,row)
                 draw()
             end)
         end
-        if AuctionHouseFrame and AuctionHouseFrame:IsShown() then
-            line(L("搜索拍卖行","Search AH"),n.review and L("手动核对数量","Check quantity") or tostring(n.buy),function()
-                local policy=bagsOnly
-                win:Hide()
-                P.Search(row,policy)
-            end)
-        end
     end
 end
 local function options(list,g)
     local function toggle(label,t,k)
         line(label,t[k] and L("开启","On") or L("关闭","Off"),function() t[k]=not t[k];draw() end)
     end
+    local s=P.TrackerSettings()
+    local function section(zh,en) line(L(zh,en),"",nil,nil,nil,true) end
+    section("屏幕缺货清单","On-screen tracker")
+    line(L("显示屏幕清单","Show tracker"),s.show~=false and L("开启","On") or L("关闭","Off"),function() s.show=s.show==false;draw() end)
+    line(L("锁定位置","Lock position"),s.locked~=false and L("已锁定","Locked") or L("可拖动标题","Drag title to move"),function() s.locked=s.locked==false;draw() end)
+    line(L("清单大小","Tracker size"),string.format("%d%%   ›",math.floor((s.scale or 1)*100+.5)),function()
+        local scale=s.scale or 1;s.scale=scale>=1.5 and .75 or scale+.25;draw()
+    end)
+    line(L("预览清单","Preview tracker"),P.IsTrackerPreview() and L("结束预览","End preview") or InCombatLockdown() and L("请在脱战后预览","Out of combat only") or L("显示示例","Show sample"),function()
+        P.TrackerPreview(not P.IsTrackerPreview());draw()
+    end)
+    line(L("恢复清单位置和大小","Reset tracker layout"),"",function() P.ResetTracker();draw() end)
+    section("提醒","Reminders")
     toggle(L("角色提醒","Character reminders"),P.db,"enabled")
     toggle(L("本天赋提醒","Talent group reminders"),list,"enabled")
     toggle(L("备齐时提示","Notify when stocked"),P.db,"green")
     toggle(L("提示音","Play sound"),P.db,"sound")
+    section("入口与库存来源","Access and inventory")
     line(L("小地图入口","Minimap button"),P.db.hideMini and L("关闭","Off") or L("开启","On"),function()
         P.db.hideMini=not P.db.hideMini;P.UpdateMini();draw()
     end)
@@ -136,12 +164,15 @@ local function options(list,g)
     line(L("恢复本天赋推荐","Restore recommendations"),"",function() enterEdit(list,g);mode="roles";draw() end)
 end
 function P.Refresh(resetScroll)
+    if mode~="settings" and P.IsTrackerPreview() then P.TrackerPreview(false) else P.UpdateTracker() end
     if not win or not win:IsShown() then return end
     local list,g=P.Active()
     if editing and editing~=g then endEdit() end
     used=0
     for _,b in ipairs(rows) do b:Hide() end
-    if resetScroll then scroll:SetVerticalScroll(0) end
+    local page=table.concat({mode or "list",selected or "",tostring(g)},"/")
+    if resetScroll or page~=lastPage then scroll:SetVerticalScroll(0) end
+    lastPage=page
     local function top(i,label,fn) buttonSet(win.actions[i],label,fn) end
     for i=1,4 do top(i) end
     win.entry:SetNumeric(false)
@@ -166,10 +197,21 @@ function P.Refresh(resetScroll)
         top(2,list.enabled and L("暂停本天赋","Mute spec") or L("启用本天赋","Unmute spec"),function() list.enabled=not list.enabled;draw() end)
     end
     if row then
+        if not draft then
+            top(2,L("编辑物品","Edit item"),function() enterEdit(list,g);draw() end)
+            if AuctionHouseFrame and AuctionHouseFrame:IsShown() then
+                top(1,L("在拍卖行搜索","Search Auction House"),function()
+                    local policy=bagsOnly;win:Hide();P.Search(row,policy)
+                end)
+            else
+                top(1,L("编辑物品","Edit item"),function() enterEdit(list,g);draw() end);top(2)
+            end
+        end
         top(3,L("返回清单","Back to list"),function() selected=nil;confirm=nil;draw() end)
         win.heading:SetText(P.Label(row));detail(list,g,row)
     elseif mode=="settings" then
-        clearField();options(list,g);top(3,L("返回清单","Back to list"),function() mode=nil;draw() end)
+        clearField();options(list,g);win.heading:SetText(L("团本备货设置","Raid supplies settings"));win.sub:SetText(displayName(view,g))
+        top(1,L("返回清单","Back to list"),function() mode=nil;P.TrackerPreview(false);draw() end);top(2)
     elseif mode=="roles" then
         clearField()
         top(3,L("返回清单","Back to list"),function() mode="edit";confirm=nil;draw() end)
@@ -180,10 +222,11 @@ function P.Refresh(resetScroll)
             end)
         end
     elseif mode=="catalog" then
+        win.heading:SetText(L("添加消耗品","Add supplies"));win.sub:SetText(displayName(view,g))
         setField(L("搜索 / ID / 链接","Search / ID / link"),query,function(v)
             local id=tonumber(v:match("item:(%d+)") or v:match("^%s*(%d+)%s*$"))
             if id then addRow("item"..id) else query=v:lower();draw() end
-        end)
+        end,false,L("搜索或添加","Search or add"))
         for _,key in ipairs(P.catalogOrder) do
             local candidate=P.NewRow(key)
             local words={P.Label(candidate)}
@@ -214,8 +257,13 @@ function P.Refresh(resetScroll)
         else
             clearField()
             top(3,L("设置","Settings"),function() mode="settings";draw() end)
+            local count=0
+            for _,r in ipairs(view.rows) do if P.Numbers(r,false).missing>0 then count=count+1 end end
+            win.heading:SetText(count>0 and string.format(L("还缺 %d 项消耗品","%d supplies missing"),count) or #view.rows>0 and L("团本消耗品已备齐","Ready for raid") or L("团本备货清单","Raid supplies"))
+            win.sub:SetText(displayName(view,g).."    ·    "..(list.enabled and P.db.enabled and L("提醒开启","Reminders on") or L("提醒暂停","Reminders paused")))
         end
         local ready={}
+        line(L("物品","Item"),L("背包 / 目标       缺口","In bags / Target       Shortfall"),nil,nil,nil,true)
         local function show(r,n)
             local state=n.missing==0 and L("已齐","Stocked") or string.format(L("缺 %d","Need %d"),n.missing)
             line(P.Label(r),qtyLabel(n.bags,r.quantity).."     "..state,function() selected=r.key;draw() end,
@@ -234,6 +282,15 @@ function P.Refresh(resetScroll)
         end
     end
     body:SetHeight(math.max(1,used*31))
+    local catalog=mode=="catalog" and not row
+    scroll:ClearAllPoints();scroll:SetPoint("TOPLEFT",21,catalog and -151 or -115)
+    local height=math.max(100,math.min(used*31,catalog and 215 or 252))
+    scroll:SetHeight(height)
+    local y=catalog and 113 or 128+height
+    win:SetHeight((catalog and 151 or 115)+height+(win.entry:IsShown() and not catalog and 58 or 20))
+    for _,entry in ipairs({{win.fieldLabel,22},{win.entry,170},{win.apply,500}}) do
+        entry[1]:ClearAllPoints();entry[1]:SetPoint("TOPLEFT",entry[2],-y)
+    end
 end
 function P.Open()
     if not win then
@@ -248,17 +305,21 @@ function P.Open()
         local close=CreateFrame("Button",nil,win,"UIPanelCloseButton");close:SetPoint("TOPRIGHT",-5,-5)
         close:SetScript("OnClick",function() win:Hide() end)
         win.actions={}
-        for i=1,4 do win.actions[i]=button(win,20+(i-1)*156,75,150,26,"") end
+        for i=1,4 do win.actions[i]=button(win,20+(i-1)*156,75,150,28,"",nil,i==1) end
         scroll=CreateFrame("ScrollFrame",nil,win,"UIPanelScrollFrameTemplate")
         scroll:SetPoint("TOPLEFT",21,-115);scroll:SetSize(608,252)
         body=CreateFrame("Frame",nil,scroll);body:SetSize(608,1);scroll:SetScrollChild(body)
         rows={};win.fieldLabel=text(win,22,382,140,26,"")
         win.entry=box(win,170,382,310);win.entry:SetMaxLetters(220)
         win.apply=button(win,500,382,115,26,L("应用","Apply"))
-        win:SetScript("OnHide",function() endEdit();bagsOnly=false;P.CancelSearch() end)
+        win:SetScript("OnHide",function() endEdit();bagsOnly=false;P.CancelSearch();P.TrackerPreview(false) end)
         table.insert(UISpecialFrames,"RaidPackForeverWindow")
     end
     win:Show();draw()
+end
+function P.OpenChecklist()
+    if not draft then mode=nil;selected=nil;confirm=nil;P.TrackerPreview(false) end
+    P.Open()
 end
 function P.RegisterSettings()
     if not (Settings and Settings.RegisterCanvasLayoutCategory) then return end

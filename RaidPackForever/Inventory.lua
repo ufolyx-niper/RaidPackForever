@@ -17,7 +17,9 @@ function P.Name(id)
         P.requested=P.requested or {}
         if not P.requested[id] then P.requested[id]=true; C_Item.RequestLoadItemDataByID(id) end
     end
-    return name or string.format(L("物品 %d","Item %d"),id)
+    if name and name~="" then return name end
+    if id==13511 then return L("精炼智慧合剂","Flask of Distilled Wisdom") end
+    return string.format(L("物品名称加载中（%d）","Loading item (%d)"),id)
 end
 function P.Label(row)
     local def=P.catalog[row.key]
