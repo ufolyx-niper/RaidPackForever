@@ -416,6 +416,9 @@ function P.Refresh(resetScroll)
         entry[1]:ClearAllPoints();entry[1]:SetPoint("TOPLEFT",entry[2],-113)
     end
 end
+function P.ChecklistView()
+    return win~=nil and win:IsShown(),bagsOnly
+end
 function P.Open()
     if not win then
         win=CreateFrame("Frame","RaidPackForeverWindow",UIParent,"BackdropTemplate")

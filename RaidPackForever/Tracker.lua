@@ -129,7 +129,8 @@ function P.UpdateTracker()
     end
     if not s or combat or (not preview and not live) then hide();return end
     local entries,total={},0
-    local packing=P.SupplyOpen() or preview
+    local checklistOpen,bagsOnly=P.ChecklistView()
+    local packing=checklistOpen or P.SupplyOpen() or preview
     local showCounts=P.bagsReady or (packing and P.hasBagSnapshot)
     local complete=true
     local now=time()
@@ -137,7 +138,7 @@ function P.UpdateTracker()
     for i,item in ipairs(items) do
         local n
         if preview then n={bags=i-1,missing=item.quantity-i+1,purchased=0,bank=0,mail=0}
-        elseif packing then n=P.Numbers(item,false)
+        elseif packing then n=P.Numbers(item,checklistOpen and bagsOnly)
         else
             local count=P.BagCount(item)
             n={bags=count,missing=math.max(0,item.quantity-count)}
