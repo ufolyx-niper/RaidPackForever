@@ -115,11 +115,33 @@ local function detail(list,g,row)
                         for _,k in ipairs(P.IDs(row)) do if k~=id and not row.disabled[k] then other=true end end
                         if not other then return P.Say(L("请至少保留一种物品。","Keep at least one item.")) end
                     end
-                    row.disabled[id]=not row.disabled[id] or nil;draw()
+                    row.disabled[id]=not row.disabled[id] or nil;P.ClearTravelMemory(row);draw();P.Changed()
                 end,itemIcon(id))
         end
     end
-    clearField()
+    local _,_,profile=P.Active()
+    local limit=P.AlertLimit(row,profile)
+    local function policy(value)
+        row.travelLimit=value
+        P.ClearTravelMemory(row)
+        draw();P.Changed()
+    end
+    local name=limit<0 and L("只在备货时检查","Pack only") or limit==0 and L("用完时提醒","At zero") or L("余量低时提醒","Low stock")
+    line(L("途中提醒","Travel alerts"),name.."  ›",function()
+        if limit<0 then policy(0)
+        elseif limit==0 and row.quantity>1 then policy(math.min(5,row.quantity-1))
+        else policy(-1) end
+    end)
+    if limit>0 then
+        setField(L("剩余数量提醒线","Low-stock threshold"),limit,function(value)
+            local n=tonumber(value)
+            if n and n==math.floor(n) and n>=1 and n<row.quantity then policy(n)
+            else win.sub:SetText(string.format(L("请输入 1 至 %d 的整数","Enter a whole number from 1 to %d"),row.quantity-1)) end
+        end,true,L("保存","Save"))
+    end
+    if P.bagsReady and not P.SupplyOpen() and P.AlertLevel(row,profile,n.bags)>0 then
+        line(L("稍后提醒","Snooze 10 min"),L("10 分钟","10 min"),function() P.Snooze(row);draw() end)
+    end
     line(L("购买时扣除银行和邮箱库存","Deduct bank and mail when shopping"),bagsOnly and L("关闭","Off") or L("开启","On"),function() bagsOnly=not bagsOnly;draw() end)
     if n.review then
         line(L("已核对邮箱和背包","Checked mail and bags"),confirm=="ledger" and L("确认清除","Confirm clear") or L("清除在途记录","Clear purchase record"),function()
@@ -324,6 +346,7 @@ local function checklistPage(list,g,profile,top)
         line(P.Label(undo.row),L("撤销移除","Undo removal"),function()
             if P.Add(list,undo.row.key) then
                 table.remove(list.rows)
+                P.ClearTravelMemory(undo.row)
                 table.insert(list.rows,math.min(undo.index,#list.rows+1),undo.row)
                 list.omit[undo.row.key]=nil
             end

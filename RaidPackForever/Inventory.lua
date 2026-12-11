@@ -2,14 +2,30 @@ local _,P=...
 local L=P.L
 P.bags={}
 function P.Scan()
+    P.bagsReady=false
+    if CursorHasItem and CursorHasItem() then return end
+    if (C_Container.GetContainerNumSlots(0) or 0)==0 then return end
     local counts={}
     for bag=0,(NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4) do
-        for slot=1,C_Container.GetContainerNumSlots(bag) do
+        local size=C_Container.GetContainerNumSlots(bag)
+        if not size then return end
+        if size==0 and bag>0 and GetInventoryItemID and C_Container.ContainerIDToInventoryID then
+            local inv=C_Container.ContainerIDToInventoryID(bag)
+            if inv and GetInventoryItemID("player",inv) then return end
+        end
+        for slot=1,size do
             local v=C_Container.GetContainerItemInfo(bag,slot)
-            if v and v.itemID then counts[v.itemID]=(counts[v.itemID] or 0)+(v.stackCount or 1) end
+            if v then
+                if v.isLocked or not v.itemID or not v.stackCount then return end
+                counts[v.itemID]=(counts[v.itemID] or 0)+v.stackCount
+            elseif C_Container.GetContainerItemID and C_Container.GetContainerItemID(bag,slot) then
+                return
+            end
         end
     end
     P.bags=counts
+    P.bagsReady=true
+    P.hasBagSnapshot=true
 end
 function P.Name(id)
     local name=C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)

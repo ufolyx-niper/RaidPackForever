@@ -106,12 +106,14 @@ function P.Switch(mode)
 end
 function P.CopyRows(dest,source)
     dest.rows=P.Copy(source.rows)
+    for _,row in ipairs(dest.rows) do P.ClearTravelMemory(row) end
     dest.autoMaterials=source.autoMaterials
     dest.omit=P.Copy(source.omit)
 end
 function P.Quantity(row,value)
     local n=tonumber(value)
     if not n or n<1 or n>9999 or n~=math.floor(n) then return false end
+    P.ClearTravelMemory(row)
     row.quantity=n;row.automatic=nil
     return true
 end

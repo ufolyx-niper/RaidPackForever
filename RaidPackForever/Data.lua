@@ -66,7 +66,11 @@ function P.Slot()
         if ok and type(group)=="number" and group>=1 and group<=10 and group==math.floor(group) then return group end
     end
 end
+local function validInteger(value,min,max)
+    return type(value)=="number" and value>=min and value<=max and value==math.floor(value)
+end
 function P.Normalize(list)
+    if not validInteger(list.nextReady,0,4294967295) then list.nextReady=nil end
     local used,keep={},{}
     local dirty=false
     for pass=1,2 do
@@ -82,6 +86,11 @@ function P.Normalize(list)
                         for _,id in ipairs(ids) do used[id]=true end
                         row.disabled=type(row.disabled)=="table" and row.disabled or {}
                         row.quantity=math.max(1,math.min(9999,math.floor(tonumber(row.quantity) or 1)))
+                        if not validInteger(row.travelLimit,-1,9999) then row.travelLimit=nil end
+                        if not validInteger(row.lastLevel,0,2) then row.lastLevel=nil end
+                        if not validInteger(row.sleepLevel,1,2) or not validInteger(row.sleepUntil,1,4294967295) then
+                            row.sleepLevel=nil;row.sleepUntil=nil
+                        end
                         local enabled=false
                         for _,id in ipairs(ids) do if not row.disabled[id] then enabled=true end end
                         if not enabled then row.disabled[ids[1]]=nil end

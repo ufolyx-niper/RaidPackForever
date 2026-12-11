@@ -1,6 +1,6 @@
 local _, P = ...
 local L = P.L
-local panel, title, lock, footer
+local panel, head, title, switch, lock, footer
 local rows = {}
 local limit = 5
 local width = 418
@@ -52,7 +52,7 @@ local function build()
     panel:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8", edgeFile="Interface/Buttons/WHITE8X8", edgeSize=1})
     panel:SetBackdropColor(.035,.055,.068,.94)
     panel:SetBackdropBorderColor(.21,.39,.41,.95)
-    local head = CreateFrame("Button", nil, panel)
+    head = CreateFrame("Button", nil, panel)
     head:SetPoint("TOPLEFT", 0, 0)
     head:SetSize(width - 64,32)
     title = label(head,10,0,width-78,32,"GameFontNormal")
@@ -63,6 +63,16 @@ local function build()
     end)
     head:SetScript("OnDragStop", finishDrag)
     head:SetScript("OnClick", function() if P.db.tracker.locked ~= false then P.OpenChecklist() end end)
+    switch=CreateFrame("Button",nil,panel,"UIPanelButtonTemplate")
+    switch:SetPoint("TOPRIGHT",-69,-3)
+    switch:SetSize(112,26)
+    switch:SetScript("OnClick",function()
+        local list,profile
+    if not preview then local current,_,mode=P.Active();list,profile=current,mode end
+        if list and not preview and not InCombatLockdown() then
+            P.Switch(profile=="raid" and "daily" or "raid")
+        end
+    end)
     lock = CreateFrame("Button", nil, panel)
     lock:SetPoint("TOPRIGHT",-5,-2)
     lock:SetSize(62,28)
@@ -88,6 +98,13 @@ local function build()
         row.qty=label(row,216,0,61,23,"GameFontHighlight","RIGHT")
         row.need=label(row,278,0,width-297,23,"GameFontHighlight","RIGHT")
         row.need:SetTextColor(1,.77,.41)
+        row.snooze=CreateFrame("Button",nil,row,"UIPanelButtonTemplate")
+        row.snooze:SetPoint("TOPRIGHT",-1,0)
+        row.snooze:SetSize(115,23)
+        row.snooze:SetText(L("稍后提醒","Snooze 10 min"))
+        row.snooze:SetScript("OnClick",function()
+            if row.item and not preview then P.Snooze(row.item) end
+        end)
         row:EnableMouse(false)
         rows[i]=row
     end
@@ -103,19 +120,32 @@ function P.UpdateTracker()
     local s=P.TrackerSettings()
     local combat=P.trackerCombat or InCombatLockdown()
     if combat then preview=false end
-    local list,_,profile=P.Active()
-    local live=s and list and s.show~=false and P.db.enabled and not P.Muted() and #list.rows>0
+    local list,profile
+    if not preview then local current,_,mode=P.Active();list,profile=current,mode end
+    local live=s and list and s.show~=false and P.db.enabled and not P.Muted()
     local function hide()
         finishDrag()
         if panel then panel:Hide() end
     end
     if not s or combat or (not preview and not live) then hide();return end
     local entries,total={},0
+    local packing=P.SupplyOpen() or preview
+    local showCounts=P.bagsReady or (packing and P.hasBagSnapshot)
+    local complete=true
+    local now=time()
     local items=preview and {P.NewRow("wisdom"),P.NewRow("mana")} or list.rows
     for i,item in ipairs(items) do
-        local n=P.Numbers(item,false)
-        if preview then n={bags=i-1,missing=item.quantity-i+1,purchased=0,bank=0,mail=0} end
-        if n.missing>0 then
+        local n
+        if preview then n={bags=i-1,missing=item.quantity-i+1,purchased=0,bank=0,mail=0}
+        elseif packing then n=P.Numbers(item,false)
+        else
+            local count=P.BagCount(item)
+            n={bags=count,missing=math.max(0,item.quantity-count)}
+        end
+        if n.missing>0 then complete=false end
+        local level=P.AlertLevel(item,profile,n.bags)
+        local low=level>0 and not P.IsSnoozed(item,level,now)
+        if (preview or showCounts) and ((packing and n.missing>0) or (not packing and low)) then
             total=total+1
             if total<=limit then
                 local iconID
@@ -124,14 +154,26 @@ function P.UpdateTracker()
             end
         end
     end
-    if total==0 and not P.db.green then hide();return end
     if not panel then build() end
+    local w=total>0 and width or 328
+    panel:SetSize(w,total>0 and 76+#entries*24 or 32)
     if not dragging then place(s) end
-    panel:SetSize(width,(total>0 and 76 or 57)+#entries*24)
+    head:SetSize(w-186,32)
+    title:SetSize(w-198,32)
     panel.columns:SetShown(total>0)
-    title:SetTextColor(total==0 and .55 or .66,total==0 and .90 or .93,total==0 and .57 or .87)
-    title:SetText(preview and L("屏幕清单预览","Tracker preview") or
-        (P.ProfileName(profile).."  ·  "..(total==0 and L("已备齐","Stocked") or string.format(L("待备 %d 项","%d to pack"),total))))
+    panel.columns:SetText(packing and L("背包 / 目标       补货","In bags / Target       Restock") or L("随身余量       提醒","Remaining       Reminder"))
+    footer:SetShown(total>0)
+    switch:SetShown(not preview and list~=nil)
+    switch:SetText(profile=="raid" and L("切到日常","Switch to Daily") or L("切到团本","Switch to Raid"))
+    local status
+    if preview then status=L("屏幕清单预览","Tracker preview")
+    elseif not P.bagsReady then status=L("读取背包中","Checking bags")
+    elseif #items==0 then status=L("清单为空","Empty")
+    elseif complete then status=L("已备齐","Stocked")
+    elseif total>0 then status=string.format(packing and L("待备 %d 项","%d to pack") or L("%d 项余量低","%d low"),total)
+    end
+    title:SetTextColor(.66,(complete and P.db.green) and .98 or .90,.87)
+    title:SetText(preview and status or P.ProfileName(profile)..(status and ("  ·  "..status) or ""))
     lock:SetText(s.locked==false and L("锁定","Lock") or L("解锁","Unlock"))
     for i,row in ipairs(rows) do
         local e=entries[i]
@@ -139,8 +181,11 @@ function P.UpdateTracker()
         if e then
             row.icon:SetTexture(C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(e.id) or 134400)
             row.name:SetText(P.Label(e.item))
-            row.qty:SetText(e.n.bags.." / "..e.item.quantity)
-            row.need:SetText(P.Restock(e.n))
+            row.item=e.item
+            row.qty:SetText(packing and (e.n.bags.." / "..e.item.quantity) or tostring(e.n.bags))
+            row.need:SetShown(packing)
+            row.snooze:SetShown(not packing)
+            if packing then row.need:SetText(P.Restock(e.n)) end
         end
     end
     local more=total-limit

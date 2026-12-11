@@ -92,6 +92,15 @@ local materials={
           {{10059,17032},{11416,17032},{11417,17032},{11418,17032},{11419,17032},{11420,17032}}},
     ROGUE={{{1856,5140}}},
 }
+local reagentIDs={}
+for _,groups in pairs(materials) do
+    for _,ranks in ipairs(groups) do
+        for _,pair in ipairs(ranks) do reagentIDs[pair[2]]=true end
+    end
+end
+function P.IsClassMaterial(row)
+    return reagentIDs[P.IDs(row)[1]]==true
+end
 local stacks={[17030]=5,[17033]=5,[21177]=100,[17029]=20,[17028]=20,[17020]=20,
     [17031]=10,[17032]=10,[17026]=20,[17021]=20,[5140]=20}
 for id=17034,17038 do stacks[id]=20 end
