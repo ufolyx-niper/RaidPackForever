@@ -8,7 +8,7 @@ function P.Say(message)
     DEFAULT_CHAT_FRAME:AddMessage("|cff87d9c4"..P.title.."|r  "..message)
 end
 local function summary()
-    local list,slot,profile=P.Active()
+    local list=P.Active()
     if not list or not P.db.enabled or P.Muted() or #list.rows==0 then return end
     local count,buy,review=0,0,false
     for _,row in ipairs(list.rows) do
@@ -50,7 +50,6 @@ function P.Changed()
             retries=retries+1
             C_Timer.After(1,P.Changed)
         end
-        P.CheckTravel()
         P.Refresh()
         P.UpdateDock()
     end)
@@ -70,18 +69,6 @@ local function entered()
     P.bagsReady=false
     checkGroup()
     P.Changed()
-end
-local function location(bank)
-    if InCombatLockdown() then return end
-    local list=P.Active()
-    if not list or not P.db.enabled or P.Muted() then return end
-    local entries={}
-    for _,row in ipairs(list.rows) do
-        local n=P.Numbers(row,false)
-        local got=math.min(n.missing,bank and n.bank or n.mail)
-        if got>0 then table.insert(entries,P.Label(row).." ×"..got) end
-    end
-    if #entries>0 then P.Say((bank and L("银行可取","Withdraw") or L("邮箱可领","Collect")).."  "..table.concat(entries,", ")) end
 end
 local function handle(_,event,arg)
     if event=="ADDON_LOADED" then
@@ -104,35 +91,33 @@ local function handle(_,event,arg)
         if P.repaired then P.Say(L("已整理重复的物品条目。","Duplicate list entries were repaired.")) end
         entered()
     elseif event=="PLAYER_LEAVING_WORLD" then
-        loading=true;P.bagsReady=false;P.SetSupply("bank",false);P.SetSupply("mail",false);P.SetSupply("ah",false)
+        loading=true;P.bagsReady=false
     elseif event=="PLAYER_ENTERING_WORLD" then entered()
-    elseif event=="READY_CHECK" then P.ReadyReminder();P.Changed()
     elseif event=="PLAYER_LOGOUT" then P.SavePurchases()
-    elseif event=="AUCTION_HOUSE_SHOW" then P.SetSupply("ah",true);P.InstallAH();P.Scan();P.UpdateDock();P.Changed()
+    elseif event=="AUCTION_HOUSE_SHOW" then P.InstallAH();P.Scan();P.UpdateDock();P.Changed()
         P.Refresh()
-    elseif event=="AUCTION_HOUSE_CLOSED" then P.SetSupply("ah",false);P.ItemResults(nil);P.CancelSearch();if dock then dock:Hide() end;P.Changed()
+    elseif event=="AUCTION_HOUSE_CLOSED" then P.ItemResults(nil);P.CancelSearch();if dock then dock:Hide() end;P.Changed()
     elseif event=="ITEM_SEARCH_RESULTS_UPDATED" then P.ItemResults(arg)
     elseif event=="AUCTION_HOUSE_PURCHASE_COMPLETED" then P.ListingResult(arg,"ok");P.Changed()
     elseif event=="COMMODITY_PURCHASE_SUCCEEDED" then P.PurchaseResult("ok");P.Changed()
     elseif event=="COMMODITY_PURCHASE_FAILED" then P.PurchaseResult("failed");P.Changed()
     elseif event=="MAIL_SHOW" then
-        P.SetSupply("mail",true);P.mailOpen=true;P.Changed();P.MarkPending()
-        C_Timer.After(.4,function() if P.mailOpen then P.VerifyMailbox();location(false);P.Changed() end end)
+        P.mailOpen=true;P.Changed();P.MarkPending()
+        C_Timer.After(.4,function() if P.mailOpen then P.VerifyMailbox();P.Changed() end end)
     elseif event=="MAIL_INBOX_UPDATE" then
         if P.mailOpen and Syndicator and GetInboxNumItems then
             local loaded,total=GetInboxNumItems()
             if loaded and total and loaded==total then P.db.mailSeen=true end
         end
         C_Timer.After(.3,function() P.VerifyMailbox();P.Changed() end)
-    elseif event=="MAIL_CLOSED" then P.SetSupply("mail",false);P.mailOpen=false;P.Changed()
-    elseif event=="BANKFRAME_CLOSED" then P.SetSupply("bank",false);P.Changed()
+    elseif event=="MAIL_CLOSED" then P.mailOpen=false;P.Changed()
+    elseif event=="BANKFRAME_CLOSED" then P.Changed()
     elseif event=="BANKFRAME_OPENED" then
-        P.SetSupply("bank",true);P.Changed()
+        P.Changed()
         if Syndicator and Syndicator.API and Syndicator.API.IsReady and Syndicator.API.IsReady() then P.db.bankSeen=true end
-        C_Timer.After(.4,function() location(true);P.Changed() end)
-    elseif event=="PLAYER_REGEN_DISABLED" then P.trackerCombat=true;P.UpdateTracker();P.Changed()
+        C_Timer.After(.4,P.Changed)
+    elseif event=="PLAYER_REGEN_DISABLED" then P.UpdateTracker();P.Changed()
     elseif event=="PLAYER_REGEN_ENABLED" then
-        P.trackerCombat=false
         P.Changed()
     elseif event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_SPECIALIZATION_CHANGED" or event=="ACTIVE_COMBAT_CONFIG_CHANGED" or event=="GROUP_ROSTER_UPDATE" then
         checkGroup();P.Changed()
@@ -142,7 +127,7 @@ local function handle(_,event,arg)
 end
 for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_LOGOUT","PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED",
     "ACTIVE_TALENT_GROUP_CHANGED","ACTIVE_COMBAT_CONFIG_CHANGED","PLAYER_SPECIALIZATION_CHANGED","GROUP_ROSTER_UPDATE",
-    "PLAYER_LEAVING_WORLD","BANKFRAME_CLOSED","CURSOR_CHANGED","ITEM_LOCK_CHANGED","READY_CHECK","GET_ITEM_INFO_RECEIVED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","COMMODITY_PURCHASE_SUCCEEDED","COMMODITY_PURCHASE_FAILED",
+    "PLAYER_LEAVING_WORLD","BANKFRAME_CLOSED","CURSOR_CHANGED","ITEM_LOCK_CHANGED","GET_ITEM_INFO_RECEIVED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","COMMODITY_PURCHASE_SUCCEEDED","COMMODITY_PURCHASE_FAILED",
     "MAIL_SHOW","MAIL_INBOX_UPDATE","MAIL_CLOSED","BANKFRAME_OPENED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",
     "SPELLS_CHANGED","TRAIT_CONFIG_UPDATED","PLAYER_LEVEL_UP","ITEM_SEARCH_RESULTS_UPDATED","AUCTION_HOUSE_PURCHASE_COMPLETED","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
     pcall(frame.RegisterEvent,frame,event)

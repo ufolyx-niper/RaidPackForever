@@ -3,7 +3,7 @@
 ## Title-zhCN: 团本备货
 ## Notes: Personal raid supplies by active talent group.
 ## Notes-zhCN: 按当前天赋检查随身消耗品与采购数量。
-## Version: 0.2.2
+## Version: 0.2.3
 ## Author: ufolyx-niper
 ## SavedVariablesPerCharacter: RaidPackForeverDB
 ## OptionalDeps: Syndicator
