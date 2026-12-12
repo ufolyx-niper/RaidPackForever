@@ -86,11 +86,13 @@ function P.Numbers(row,bagsOnly)
     local buy=math.max(0,missing-transit-(bagsOnly and 0 or bank+mail))
     -- A just-purchased unit already indexed by Syndicator still counts once in bags-only shopping.
     if bagsOnly then buy=math.max(0,missing-purchased) end
-    return {bags=bags,bank=bank,mail=mail,bankKnown=bankKnown,mailKnown=mailKnown,
+    if P.SelfPrep(row) then buy=0 end
+    return {personal=P.SelfPrep(row) and P.IDs(row)[1],bags=bags,bank=bank,mail=mail,bankKnown=bankKnown,mailKnown=mailKnown,
         purchased=purchased,transit=transit,missing=missing,buy=buy,review=review}
 end
 function P.Restock(n)
     if n.missing==0 then return L("已齐","Stocked") end
+    if n.personal then return P.PrepareText(n.personal,n.missing) end
     if n.review then return L("核对邮箱","Check mail") end
     if n.purchased>0 then
         if n.buy>0 then return string.format(L("已买 %d，再买 %d","Bought %d, buy %d"),n.purchased,n.buy) end

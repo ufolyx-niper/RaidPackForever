@@ -37,3 +37,15 @@ https://www.wowhead.com/classic/item=11284/accurate-slugs
 https://endgametools.com/zh-CN/wow-forever/items/18042
 https://endgametools.com/zh-CN/wow-forever/items/15997
 ForeverRaidAlerts 的 HyjalSummit、BarrowDeeps、OnyxiasLair 模块分别使用地图编号 2981、3052、249。
+
+职业物资与技能等级
+https://questing.wiki/wow-forever/spells/
+https://questing.wiki/wow-forever/spells/1120/
+https://wuxianwow.com/item/6265
+https://www.wowhead.com/forever/cn/spell=1857
+https://wowforever.go-huu.com/zh/items/8952
+https://endgametools.com/zh-CN/wow-forever/items/12643
+https://endgametools.com/zh-CN/wow-forever/items/12404
+https://classicwowforever.com/news/wow-forever-rogue-poisons-bind-on-pickup/
+https://foreverdb.net/zh/item/20844-deadly-poison-v
+毒药交易条件的资料有出入，预设毒药按自行准备处理。各物资目标数量均为可调整的插件默认值。

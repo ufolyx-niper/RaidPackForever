@@ -42,31 +42,12 @@ function P.Init()
     RaidPackForeverDB=db;P.db=db;P.future=nil;P.materialsDirty=true
 end
 local lastChecked
-local function reconcile(list,needed)
-    if not list.autoMaterials then return end
-    for i=#list.rows,1,-1 do
-        local row=list.rows[i]
-        if row.automatic and not needed[P.IDs(row)[1]] then table.remove(list.rows,i) end
-    end
-    local ids={}
-    for id in pairs(needed) do ids[#ids+1]=id end
-    table.sort(ids)
-    for _,id in ipairs(ids) do
-        local key="item"..id
-        if not (list.omit and list.omit[key]) and P.Add(list,key) then
-            local row=list.rows[#list.rows]
-            row.quantity=P.Stack(id) or 1
-            row.automatic=true
-        end
-    end
-end
 function P.ApplyPreset(list,role,mode)
-    list.ammo=nil
+    list.ammo=nil;list.supplies=nil
     list.role=role;list.rows=P.Recommend(role,mode)
     list.pending=nil
     list.autoMaterials=true;list.omit=nil
-    local _,needed=P.Materials()
-    reconcile(list,needed)
+    P.SyncSupplies(list,mode)
 end
 function P.Store(mode)
     return mode=="daily" and P.db.daily or P.db.slots
@@ -80,19 +61,25 @@ function P.Active()
     if not list then
         list={name=""}
         local role=P.Role()
-        if mode=="raid" and not role then list.rows={};list.pending=true
+        if mode=="raid" and not role then list.rows={};list.pending=true;list.autoMaterials=true
         else P.ApplyPreset(list,role,mode) end
         store[g]=list
     end
-    if list.pending and #list.rows==0 then
+    if list.pending then
         local role=P.Role()
-        if role then P.ApplyPreset(list,role,mode) end
+        if role then
+            list.role=role;list.pending=nil
+            if list.autoMaterials==nil then list.autoMaterials=true end
+            for _,row in ipairs(P.Recommend(role,mode)) do
+                if P.Add(list,row.key) then list.rows[#list.rows]=row end
+            end
+            P.materialsDirty=true
+        end
     end
     if P.materialsDirty or lastChecked~=list then
         lastChecked=list
         P.materialsDirty=false
-        local _,needed=P.Materials()
-        reconcile(list,needed)
+        P.SyncSupplies(list,mode)
     end
     P.SyncAmmo(list,mode)
     return list,g,mode
@@ -109,6 +96,8 @@ function P.Switch(mode)
     P.ProfileChanged()
 end
 function P.CopyRows(dest,source)
+    dest.supplies=P.Copy(source.supplies)
+    P.materialsDirty=true
     dest.ammo=P.Copy(source.ammo)
     dest.rows=P.Copy(source.rows)
     dest.autoMaterials=source.autoMaterials
@@ -117,7 +106,7 @@ end
 function P.Quantity(row,value)
     local n=tonumber(value)
     if not n or n<1 or n>9999 or n~=math.floor(n) then return false end
-    row.quantity=n;row.automatic=nil
+    row.quantity=n
     return true
 end
 -- Plan quantities across separate item IDs. Fill partial stacks before opening new slots.

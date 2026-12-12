@@ -217,7 +217,7 @@ function P.UpdateTracker()
             local source=""
             if not preview then
                 local n=P.Numbers(item,open and bagsOnly)
-                if n.review or n.purchased>0 or n.bank>0 or n.mail>0 then source=P.Restock(n) end
+                if n.personal or n.review or n.purchased>0 or n.bank>0 or n.mail>0 then source=P.Restock(n) end
             end
             row.source:SetText(source)
             colour(row.name,e.level);colour(row.qty,e.level)

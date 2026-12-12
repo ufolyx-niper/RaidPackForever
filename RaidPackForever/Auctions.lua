@@ -3,6 +3,7 @@ local L=P.L
 local intent,issuing
 function P.CancelSearch() intent=nil end
 function P.Search(row,bagsOnly)
+    if P.SelfPrep(row) then P.CancelSearch();return end
     local ah=C_AuctionHouse
     if not (AuctionHouseFrame and AuctionHouseFrame:IsShown() and ah and ah.SearchForItemKeys and ah.MakeItemKey) then
         return P.Say(L("请在拍卖行手动搜索。","Search for this item at the auction house."))
@@ -44,7 +45,7 @@ function P.Fill()
     intent=nil
 end
 local function relevant(id)
-    if not P.Allowed() then return false end
+    if P.Personal(id) or not P.Allowed() then return false end
     for list in P.Lists() do
         for _,row in ipairs(list.rows) do
             for _,candidate in ipairs(P.IDs(row)) do if candidate==id and not row.disabled[id] then return true end end

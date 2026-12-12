@@ -62,6 +62,16 @@ function P.SyncAmmo(list,mode)
     end
 end
 local raids={[2981]=true,[3052]=true,[249]=true}
+function P.Location()
+    if not GetInstanceInfo then return end
+    local _,instance,_,_,_,_,_,id=GetInstanceInfo()
+    if issecretvalue and (issecretvalue(id) or issecretvalue(instance)) then return "unknown" end
+    if instance=="raid" then
+        if raids[id] then return "raid",id end
+        return "other"
+    end
+    if instance then return "daily" end
+end
 local last
 function P.CheckAmmo(manual,quiet)
     if not P.Allowed() or not P.Hunter() or not P.db.enabled or not P.bagsReady then return end
@@ -71,15 +81,15 @@ function P.CheckAmmo(manual,quiet)
     if not kind then last=nil;return end
     if manual then P.CheckAmmo(nil,true) end
     local mode,map=manual,0
-    if not mode and GetInstanceInfo then
-        local _,instance,_,_,_,_,_,id=GetInstanceInfo()
-        if issecretvalue and (issecretvalue(id) or issecretvalue(instance)) then return end
-        if instance=="raid" and raids[id] then mode="raid";map=id
-        elseif instance=="raid" then last=nil;return
-        elseif instance then mode="daily" end
+    if not mode then
+        local where,id=P.Location()
+        if where=="unknown" then return end
+        if where=="other" then last=nil;return end
+        mode,map=where,id or 0
     end
     mode=mode or P.db.modes[g] or "raid"
     local list=P.Store(mode)[g]
+    if not manual and mode=="raid" and list and list.supplies and list.supplies.silent then return end
     if list and list.ammo and list.ammo.off then last=nil;return end
     local id=P.AmmoID(list,mode,kind)
     local current,ok=inventory(INVSLOT_AMMO or 0)
@@ -96,5 +106,5 @@ function P.CheckAmmo(manual,quiet)
     if current==id then msg=L("已装备","Equipped").." "..name
     elseif not have then msg=string.format(L("请备好%s","Stock up: %s"),name)
     else msg=string.format(L("请装备%s","Equip %s"),name) end
-    P.Say(P.ProfileName(mode).." · "..msg)
+    return P.ProfileName(mode).." · "..msg
 end

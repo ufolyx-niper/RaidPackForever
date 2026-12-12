@@ -10,22 +10,27 @@ end
 local function summary()
     local list=P.Active()
     if not list or not P.db.enabled or P.Muted() or #list.rows==0 then return end
-    local count,buy,review=0,0,false
+    local count,buy,review,selfPrep=0,0,false,0
     for _,row in ipairs(list.rows) do
         local n=P.Numbers(row,false)
         local missing=n.missing
         if missing>0 then
-            if n.review then review=true elseif n.buy>0 then buy=buy+1 end
+            count=count+1
+            if n.personal then selfPrep=selfPrep+1
+            elseif n.review then review=true
+            elseif n.buy>0 then buy=buy+1 end
         end
-        if missing>0 then count=count+1 end
     end
-    return count,buy,review
+    return count,buy,review,selfPrep
 end
 function P.UpdateDock()
     local house=AuctionHouseFrame
     if not house or not house:IsShown() or InCombatLockdown() then if dock then dock:Hide() end;return end
-    local count,buy,review=summary()
-    if not count or (count==0 and not P.db.green) then if dock then dock:Hide() end;return end
+    local count,buy,review,selfPrep=summary()
+    if not count or (count==selfPrep and not P.db.green) then
+        if dock then dock:Hide() end
+        return
+    end
     if not dock then
         dock=CreateFrame("Button",nil,house,"UIPanelButtonTemplate")
         dock:SetSize(188,26);dock:SetClampedToScreen(true);dock:SetPoint("TOPRIGHT",house,"BOTTOMRIGHT",-16,0)
@@ -34,7 +39,8 @@ function P.UpdateDock()
     local status=L("已备齐","Stocked")
     if review then status=L("请核对邮箱","Check mail")
     elseif buy and buy>0 then status=string.format(L("还需采购 %d 项","Buy %d items"),buy)
-    elseif count>0 then status=L("采购已齐，待取","Shopping done · collect") end
+    elseif count>selfPrep then status=L("采购已齐，待取","Shopping done · collect")
+    elseif selfPrep>0 then status=L("职业物资","Class supplies").." · "..string.format(L("缺 %d 项","%d missing"),selfPrep) end
     dock:SetText(status)
     dock:Show()
 end
@@ -49,7 +55,10 @@ function P.Changed()
         if P.bagsReady then
             local choice=P.manualAmmo
             P.manualAmmo=nil
-            P.CheckAmmo(choice and choice.slot==P.Slot() and choice.mode or nil)
+            local shortage=P.CheckRaidSupplies()
+            local ammo=P.CheckAmmo(choice and choice.slot==P.Slot() and choice.mode or nil)
+            if shortage and ammo then P.Say(shortage.." / "..ammo)
+            elseif shortage or ammo then P.Say(shortage or ammo) end
         end
         if P.bagsReady then retries=0
         elseif retries<3 then
@@ -135,7 +144,7 @@ local function handle(_,event,arg)
     elseif event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_SPECIALIZATION_CHANGED" or event=="ACTIVE_COMBAT_CONFIG_CHANGED" or event=="GROUP_ROSTER_UPDATE" then
         checkGroup();P.Changed()
     elseif event=="SPELLS_CHANGED" or event=="TRAIT_CONFIG_UPDATED" then
-        P.materialsDirty=true;P.Changed()
+        P.recheckSupplies=true;P.materialsDirty=true;P.Changed()
     else P.Changed() end
 end
 for _,event in ipairs({"PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","ZONE_CHANGED_NEW_AREA","ADDON_LOADED","PLAYER_LOGIN","PLAYER_LOGOUT","PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED",

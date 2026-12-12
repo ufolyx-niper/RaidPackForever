@@ -50,7 +50,7 @@ local kits={
     heal={"heal",30,"mageblood",30,"wisdom",2,"mana",30},
     caster={"spell",30,"arcane",30,"power",2,"mana",20},
     warlock={"spell",30,"arcane",30,"power",2,"mana",10,"health",5},
-    warrior={"str",30,"mongoose",30,"health",10,"stone",8},
+    warrior={"str",30,"mongoose",30,"health",10},
     rogue={"agi",30,"mongoose",30,"health",10},
     melee={"str",30,"mongoose",30,"mana",15,"health",5},
     cat={"str",30,"mongoose",30,"mana",10,"health",5},
@@ -84,13 +84,13 @@ end
 -- Ordered high rank first. A single learned spell can have several reagent ranks.
 local materials={
     SHAMAN={{{20608,17030}}},
-    PALADIN={{{25898,21177},{25894,21177},{25782,21177},{25899,21177},{25895,21177}},{{19752,17033}}},
+    PALADIN={{{25916,21177},{25918,21177},{25898,21177},{25894,21177},{25782,21177},{25899,21177},{25895,21177}},{{19752,17033}}},
     PRIEST={{{21564,17029},{21562,17028}},{{27683,17029}},{{27681,17029}}},
     DRUID={{{20748,17038},{20747,17037},{20742,17036},{20739,17035},{20484,17034}},
            {{21850,17026},{21849,17021}}},
     MAGE={{{23028,17020}},{{3561,17031},{3562,17031},{3563,17031},{3565,17031},{3566,17031},{3567,17031}},
           {{10059,17032},{11416,17032},{11417,17032},{11418,17032},{11419,17032},{11420,17032}}},
-    ROGUE={{{1856,5140}}},
+    ROGUE={{{1857,5140},{1856,5140}}},
 }
 local reagentIDs={}
 for _,groups in pairs(materials) do
@@ -136,23 +136,31 @@ local function reagentEconomy()
 end
 function P.Materials()
     local _,class=UnitClass("player")
-    local available,needed={},{}
+    local available,needed,learned={},{},{}
     local exempt=reagentEconomy()
     for _,ranks in ipairs(materials[class] or {}) do
         for _,pair in ipairs(ranks) do
             local id=pair[2]
             available[id]=true
             if known(pair[1]) then
+                learned[id]=true
                 if not exempt then needed[id]=true end
                 break
             end
         end
     end
-    return available,needed
+    -- Shards are collected with Drain Soul, independent of Legacy reagents.
+    if class=="WARLOCK" then
+        available[6265]=true
+        if known(11675) or known(8289) or known(8288) or known(1120) then
+            learned[6265]=true;needed[6265]=true
+        end
+    end
+    return available,needed,learned
 end
 
 local extras={
-    HUNTER={11285,11284,18042,12654,15997,8952,20747}, ROGUE={8928,8927,8985},
+    HUNTER={11285,11284,18042,12654,15997,8952,20747}, ROGUE={20844,8928,8927,8985},
     WARLOCK={6265,20750}, WARRIOR={12643,12404}, PALADIN={20747},
     MAGE={20750}, PRIEST={20747,20750}, DRUID={20747,20750}, SHAMAN={20747},
 }

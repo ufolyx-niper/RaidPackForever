@@ -101,7 +101,8 @@ local function detail(list,g,row)
         if value>0 then return string.format(L("至少 %d","At least %d"),value) end
         return L("暂无记录","No record yet")
     end
-    line(L("建议购买","Suggested purchase"),n.review and L("请先核对邮箱","Check your mailbox") or tostring(n.buy),nil,nil,{1,.81,.48},true)
+    if n.personal then line(P.Label(row),P.Restock(n),nil,nil,nil,true)
+    else line(L("建议购买","Suggested purchase"),n.review and L("请先核对邮箱","Check your mailbox") or tostring(n.buy),nil,nil,{1,.81,.48},true) end
     line(L("银行库存","In bank"),stored(n.bank,n.bankKnown))
     line(L("邮箱库存","In mailbox"),stored(n.mail,n.mailKnown))
     if n.transit>0 then line(L("已买待收","Purchased, awaiting delivery"),tostring(n.transit)) end
@@ -138,7 +139,7 @@ local function detail(list,g,row)
             else win.sub:SetText(string.format(L("请输入 1 至 %d 的整数","Enter a whole number from 1 to %d"),row.quantity-1)) end
         end,true,L("保存","Save"))
     end
-    line(L("购买时扣除银行和邮箱库存","Deduct bank and mail when shopping"),bagsOnly and L("关闭","Off") or L("开启","On"),function() bagsOnly=not bagsOnly;draw() end)
+    if not n.personal then line(L("购买时扣除银行和邮箱库存","Deduct bank and mail when shopping"),bagsOnly and L("关闭","Off") or L("开启","On"),function() bagsOnly=not bagsOnly;draw() end) end
     if n.review then
         line(L("已核对邮箱和背包","Checked mail and bags"),confirm=="ledger" and L("确认清除","Confirm clear") or L("清除在途记录","Clear purchase record"),function()
             if confirm~="ledger" then confirm="ledger" else
@@ -153,19 +154,9 @@ local function options(list,g,profile)
     local function toggle(label,t,k)
         line(label,t[k] and L("开启","On") or L("关闭","Off"),function() t[k]=not t[k];draw() end)
     end
-    if list.ammo then
-        local a=list.ammo
-        line(L("猎人弹药","Hunter ammo"),P.ProfileName(profile),nil,nil,nil,true)
-        line(L("弹药提醒","Ammo reminders"),a.off and L("关闭","Off") or L("开启","On"),function()
-            a.off=not a.off;undo=nil;P.CancelSearch();draw();P.Changed()
-        end)
-        for _,kind in ipairs({"arrow","bullet"}) do
-            local id=P.AmmoID(list,profile,kind)
-            line(kind=="arrow" and L("箭","Arrows") or L("子弹","Bullets"),P.Name(id).."  ›",function()
-                mode=kind;draw()
-            end,itemIcon(id))
-        end
-    end
+    line(L("职业物资","Class supplies"),P.ProfileName(profile).."  ›",function()
+        mode="supplies";confirm=nil;draw()
+    end)
     local s=P.TrackerSettings()
     local function section(zh,en) line(L(zh,en),"",nil,nil,nil,true) end
     section("屏幕缺货清单","On-screen tracker")
@@ -238,6 +229,7 @@ local function homeRow(list,row)
         if not current() then return end
         for i,r in ipairs(list.rows) do
             if r==row then
+                P.RememberSupply(list,row)
                 table.remove(list.rows,i)
                 if row.ammo then
                     P.RememberAmmo(list,row);list.ammo.off=true
@@ -254,11 +246,77 @@ end
 
 local function navigate(nextMode) mode=nextMode;selected=nil;confirm=nil;pendingKey=nil;draw() end
 local function home() navigate(nil) end
+local function supplyPage(list,profile,top)
+    local s=P.SupplySettings(list)
+    win.heading:SetText(P.ProfileName(profile).." · "..L("职业物资","Class supplies"))
+    win.sub:SetText(L("在清单中修改数量，点击物品名称可设置余量高亮。","Set quantity and low-stock highlight on the list"))
+    top(3,L("返回清单","Back to list"),home)
+    top(4,L("设置","Settings"),function() navigate("settings") end)
+    local function refresh()
+        undo=nil;confirm=nil;P.materialsDirty=true;changed()
+    end
+    if profile=="raid" then
+        line(L("入本提醒","Raid entry reminder"),s.silent and L("关闭","Off") or L("开启","On"),function()
+            s.silent=not s.silent;refresh()
+        end)
+    end
+    if list.ammo then
+        local a=list.ammo
+        line(L("猎人弹药","Hunter ammo"),P.ProfileName(profile),nil,nil,nil,true)
+        line(L("弹药提醒","Ammo reminders"),a.off and L("关闭","Off") or L("开启","On"),function()
+            a.off=not a.off;undo=nil;P.CancelSearch();draw();P.Changed()
+        end)
+        for _,kind in ipairs({"arrow","bullet"}) do
+            local id=P.AmmoID(list,profile,kind)
+            line(kind=="arrow" and L("箭","Arrows") or L("子弹","Bullets"),P.Name(id).."  ›",function()
+                mode=kind;draw()
+            end,itemIcon(id))
+        end
+    end
+    local entries=P.Supplies(list,profile)
+    local automatic=false
+    for _,entry in ipairs(entries) do if not entry.optional then automatic=true end end
+    if automatic then
+        line(L("使用职业推荐","Use class recommendations"),list.autoMaterials and L("开启","On") or L("关闭","Off"),function()
+            list.autoMaterials=not list.autoMaterials;refresh()
+        end)
+    end
+    for _,entry in ipairs(entries) do
+        local id=entry.id
+        local row=P.SupplyRow(list,id)
+        local label=P.Name(id)
+        if P.Hunter() then label=L("宠物食物","Pet food").." · "..label end
+        local manual=row and not row.automatic
+        local status=manual and L("手动添加","Added manually") or entry.status or
+            (row and L("开启","On").." · "..row.quantity or L("关闭","Off"))
+        local click
+        if not manual and not entry.status and (entry.optional or list.autoMaterials) then
+            click=function()
+                P.ToggleSupply(list,id,not row,entry.optional);refresh()
+            end
+        end
+        line(label,status,click,itemIcon(id))
+    end
+    if P.Hunter() then
+        setField(L("食物 ID 或链接","Food item ID or link"),s.food or 8952,function(v)
+            if P.SetPetFood(list,v) then refresh()
+            else P.Say(L("请输入食物或饮料类物品。","Not a food item")) end
+        end,false,L("保存","Save"))
+    end
+    line(L("恢复职业推荐","Restore class recommendations"),confirm=="supplies" and L("确认恢复","Confirm replacement") or "›",function()
+        if confirm~="supplies" then confirm="supplies";draw();return end
+        P.ResetSupplies(list,profile);refresh()
+    end)
+    if confirm=="supplies" then
+        win.sub:SetText(L("再次点击恢复职业推荐，保留手动物品和弹药设置。","Restore class supplies? Other items stay."))
+    end
+end
 local function templatePage(list,g,profile,top)
     top(3,L("返回清单","Back to list"),home)
     local function choice(key,label,role,source)
         local preview=source and P.Copy(source) or {}
         if not source then P.ApplyPreset(preview,role,profile) end
+        P.SyncSupplies(preview,profile)
         P.SyncAmmo(preview,profile)
         local count=#preview.rows
         line(label,confirm==key and L("确认替换","Confirm replacement") or string.format(L("%d 项","%d items"),count),function()
@@ -362,7 +420,7 @@ local function checklistPage(list,g,profile,top)
                 table.insert(list.rows,math.min(undo.index,#list.rows+1),undo.row)
                 if undo.row.ammo then list.ammo.off=false else list.omit[undo.row.key]=nil end
             end
-            undo=nil;changed()
+            P.materialsDirty=true;undo=nil;changed()
         end)
     end
 end
@@ -399,18 +457,20 @@ function P.Refresh(resetScroll)
         if row then
             win.heading:SetText(P.Label(row))
             top(3,L("返回清单","Back to list"),home)
-            if AuctionHouseFrame and AuctionHouseFrame:IsShown() then
+            if not P.SelfPrep(row) and AuctionHouseFrame and AuctionHouseFrame:IsShown() then
                 top(4,L("在拍卖行搜索","Search Auction House"),function() local policy=bagsOnly;win:Hide();P.Search(row,policy) end)
             end
             detail(list,g,row)
+        elseif mode=="supplies" then
+            supplyPage(list,profile,top)
         elseif mode=="arrow" or mode=="bullet" then
             local kind=mode
             local id=P.AmmoID(list,profile,kind)
-            top(3,L("设置","Settings"),function() navigate("settings") end)
+            top(3,L("职业物资","Class supplies"),function() navigate("supplies") end)
             win.heading:SetText(title.." · "..(kind=="arrow" and L("箭","Arrows") or L("子弹","Bullets")))
             line(P.Name(id),tostring(id),nil,itemIcon(id))
             local function saved()
-                undo=nil;P.CancelSearch();navigate("settings");P.Changed()
+                undo=nil;P.CancelSearch();navigate("supplies");P.Changed()
             end
             line(L("恢复默认","Reset to default"),P.Name(P.AmmoID(nil,profile,kind)),function()
                 list.ammo[kind]=nil;saved()
