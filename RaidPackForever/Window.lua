@@ -149,9 +149,22 @@ local function detail(list,g,row)
         end)
     end
 end
-local function options(list,g)
+local function options(list,g,profile)
     local function toggle(label,t,k)
         line(label,t[k] and L("开启","On") or L("关闭","Off"),function() t[k]=not t[k];draw() end)
+    end
+    if list.ammo then
+        local a=list.ammo
+        line(L("猎人弹药","Hunter ammo"),P.ProfileName(profile),nil,nil,nil,true)
+        line(L("弹药提醒","Ammo reminders"),a.off and L("关闭","Off") or L("开启","On"),function()
+            a.off=not a.off;undo=nil;P.CancelSearch();draw();P.Changed()
+        end)
+        for _,kind in ipairs({"arrow","bullet"}) do
+            local id=P.AmmoID(list,profile,kind)
+            line(kind=="arrow" and L("箭","Arrows") or L("子弹","Bullets"),P.Name(id).."  ›",function()
+                mode=kind;draw()
+            end,itemIcon(id))
+        end
     end
     local s=P.TrackerSettings()
     local function section(zh,en) line(L(zh,en),"",nil,nil,nil,true) end
@@ -226,7 +239,11 @@ local function homeRow(list,row)
         for i,r in ipairs(list.rows) do
             if r==row then
                 table.remove(list.rows,i)
-                list.omit=list.omit or {};list.omit[row.key]=true
+                if row.ammo then
+                    P.RememberAmmo(list,row);list.ammo.off=true
+                else
+                    list.omit=list.omit or {};list.omit[row.key]=true
+                end
                 undo={list=list,row=row,index=i}
                 break
             end
@@ -240,15 +257,16 @@ local function home() navigate(nil) end
 local function templatePage(list,g,profile,top)
     top(3,L("返回清单","Back to list"),home)
     local function choice(key,label,role,source)
-        local count=source and #source.rows or #P.Recommend(role,profile)
+        local preview=source and P.Copy(source) or {}
+        if not source then P.ApplyPreset(preview,role,profile) end
+        P.SyncAmmo(preview,profile)
+        local count=#preview.rows
         line(label,confirm==key and L("确认替换","Confirm replacement") or string.format(L("%d 项","%d items"),count),function()
             if confirm~=key then confirm=key;draw();return end
             if source then P.CopyRows(list,source) else P.ApplyPreset(list,role,profile) end
             list.pending=nil;undo=nil;P.CancelSearch();home();P.Changed()
         end)
         if confirm==key then
-            local preview=source
-            if not preview then preview={};P.ApplyPreset(preview,role,profile) end
             for _,r in ipairs(preview.rows) do line("    "..P.Label(r),tostring(r.quantity)) end
         end
     end
@@ -342,7 +360,7 @@ local function checklistPage(list,g,profile,top)
             if P.Add(list,undo.row.key) then
                 table.remove(list.rows)
                 table.insert(list.rows,math.min(undo.index,#list.rows+1),undo.row)
-                list.omit[undo.row.key]=nil
+                if undo.row.ammo then list.ammo.off=false else list.omit[undo.row.key]=nil end
             end
             undo=nil;changed()
         end)
@@ -385,10 +403,26 @@ function P.Refresh(resetScroll)
                 top(4,L("在拍卖行搜索","Search Auction House"),function() local policy=bagsOnly;win:Hide();P.Search(row,policy) end)
             end
             detail(list,g,row)
+        elseif mode=="arrow" or mode=="bullet" then
+            local kind=mode
+            local id=P.AmmoID(list,profile,kind)
+            top(3,L("设置","Settings"),function() navigate("settings") end)
+            win.heading:SetText(title.." · "..(kind=="arrow" and L("箭","Arrows") or L("子弹","Bullets")))
+            line(P.Name(id),tostring(id),nil,itemIcon(id))
+            local function saved()
+                undo=nil;P.CancelSearch();navigate("settings");P.Changed()
+            end
+            line(L("恢复默认","Reset to default"),P.Name(P.AmmoID(nil,profile,kind)),function()
+                list.ammo[kind]=nil;saved()
+            end)
+            setField(L("物品 ID 或链接","Item ID or link"),id,function(v)
+                if P.SetAmmo(list,kind,v) then saved()
+                else P.Say(L("弹药类型不符或数据尚未加载","Wrong ammo for your weapon / Ammo info not loaded yet")) end
+            end,false,L("保存","Save"))
         elseif mode=="settings" then
             top(3,L("返回清单","Back to list"),home)
             win.heading:SetText(title..L("清单设置"," checklist settings"))
-            options(list,g)
+            options(list,g,profile)
             line(L("复制其他天赋清单","Copy from another talent group"),"",function() navigate("copy") end)
             setField(L("清单名称","List name"),list.name,function(v) list.name=v;draw() end,false,L("保存名称","Save name"))
         elseif mode=="roles" or mode=="copy" then
@@ -414,6 +448,10 @@ function P.ChecklistView()
     return win~=nil and win:IsShown(),bagsOnly
 end
 function P.Open()
+    if P.db and not P.Allowed() then
+        P.Say(L("设置 → 插件 → 团本备货 → 允许未满 60 级的角色使用","Settings → AddOns → Raid Prep → Enable below level 60"))
+        return
+    end
     if not win then
         win=CreateFrame("Frame","RaidPackForeverWindow",UIParent,"BackdropTemplate")
         win:SetSize(672,430);win:SetPoint("CENTER");win:SetFrameStrata("DIALOG");win:SetClampedToScreen(true)
@@ -446,16 +484,35 @@ function P.RegisterSettings()
     if not (Settings and Settings.RegisterCanvasLayoutCategory) then return end
     local panel=CreateFrame("Frame",nil,UIParent)
     text(panel,18,18,430,32,P.title,"GameFontNormalLarge")
-    button(panel,18,64,190,30,L("打开备货清单","Open raid checklist"),function()
+    local open=button(panel,18,64,190,30,L("打开备货清单","Open raid checklist"),function()
         if SettingsPanel and SettingsPanel:IsShown() then HideUIPanel(SettingsPanel) end
         P.Open()
     end)
+    local access=button(panel,18,108,360,30,"")
+    local function update()
+        access:SetText(L("允许未满 60 级的角色使用","Enable below level 60").." · "..(P.db and P.db.below60 and L("开启","On") or L("关闭","Off")))
+        open:SetShown(P.Allowed() or P.future or false)
+        access:SetShown(P.db~=nil)
+    end
+    access:SetScript("OnClick",function()
+        P.db.below60=not P.db.below60
+        if not P.Allowed() then
+            if win then win:Hide() end
+            P.CancelSearch();P.manualAmmo=nil
+        else P.InstallAH() end
+        P.UpdateMini();P.UpdateDock();P.Changed();update()
+    end)
+    panel:SetScript("OnShow",update)
+    P.UpdateAccess=update
+    update()
     local category=Settings.RegisterCanvasLayoutCategory(panel,P.title)
     Settings.RegisterAddOnCategory(category)
 end
 local mini
 function P.UpdateMini()
+    if P.UpdateAccess then P.UpdateAccess() end
     if not P.db or not Minimap then return end
+    if not P.Allowed() then if mini then mini:Hide() end;return end
     if not mini then
         mini=CreateFrame("Button","RaidPackForeverMinimap",Minimap)
         mini:SetSize(28,28);mini:SetPoint("CENTER",Minimap,"CENTER",-57,-49)

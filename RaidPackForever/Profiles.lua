@@ -28,6 +28,7 @@ function P.Init()
     db.shipments=db.shipments or {}
     if db.enabled==nil then db.enabled=true end
     for list in P.Lists(db) do
+        P.SyncAmmo(list)
         if P.Normalize(list) then P.repaired=true end
     end
     if migrating then
@@ -60,6 +61,7 @@ local function reconcile(list,needed)
     end
 end
 function P.ApplyPreset(list,role,mode)
+    list.ammo=nil
     list.role=role;list.rows=P.Recommend(role,mode)
     list.pending=nil
     list.autoMaterials=true;list.omit=nil
@@ -71,7 +73,7 @@ function P.Store(mode)
 end
 function P.Active()
     local g=P.Slot()
-    if not g or not P.db then return end
+    if not g or not P.Allowed() then return end
     local mode=P.db.modes[g] or "raid"
     local store=P.Store(mode)
     local list=store[g]
@@ -92,6 +94,7 @@ function P.Active()
         local _,needed=P.Materials()
         reconcile(list,needed)
     end
+    P.SyncAmmo(list,mode)
     return list,g,mode
 end
 function P.Muted(g)
@@ -102,9 +105,11 @@ function P.Switch(mode)
     if not list or mode==old or (mode~="raid" and mode~="daily") then return end
     P.db.modes[g]=mode
     P.Active()
+    P.manualAmmo={slot=g,mode=mode}
     P.ProfileChanged()
 end
 function P.CopyRows(dest,source)
+    dest.ammo=P.Copy(source.ammo)
     dest.rows=P.Copy(source.rows)
     dest.autoMaterials=source.autoMaterials
     dest.omit=P.Copy(source.omit)

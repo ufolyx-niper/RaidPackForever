@@ -30,3 +30,10 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+弹药与副本编号
+https://www.wowhead.com/classic/item=11285/jagged-arrow
+https://www.wowhead.com/classic/item=11284/accurate-slugs
+https://endgametools.com/zh-CN/wow-forever/items/18042
+https://endgametools.com/zh-CN/wow-forever/items/15997
+ForeverRaidAlerts 的 HyjalSummit、BarrowDeeps、OnyxiasLair 模块分别使用地图编号 2981、3052、249。

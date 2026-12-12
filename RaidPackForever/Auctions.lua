@@ -44,7 +44,7 @@ function P.Fill()
     intent=nil
 end
 local function relevant(id)
-    if not P.db then return false end
+    if not P.Allowed() then return false end
     for list in P.Lists() do
         for _,row in ipairs(list.rows) do
             for _,candidate in ipairs(P.IDs(row)) do if candidate==id and not row.disabled[id] then return true end end

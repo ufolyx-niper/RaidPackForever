@@ -44,7 +44,13 @@ function P.Changed()
     C_Timer.After(.12,function()
         queued=false
         if loading then return end
+        if not P.Allowed() then P.UpdateDock();P.UpdateTracker();return end
         P.Scan()
+        if P.bagsReady then
+            local choice=P.manualAmmo
+            P.manualAmmo=nil
+            P.CheckAmmo(choice and choice.slot==P.Slot() and choice.mode or nil)
+        end
         if P.bagsReady then retries=0
         elseif retries<3 then
             retries=retries+1
@@ -66,11 +72,13 @@ local function checkGroup()
 end
 local function entered()
     loading=false
+    P.UpdateMini()
     P.bagsReady=false
     checkGroup()
     P.Changed()
 end
 local function handle(_,event,arg)
+    if event=="UNIT_INVENTORY_CHANGED" and arg~="player" then return end
     if event=="ADDON_LOADED" then
         if arg==addon then
             P.Init()
@@ -86,14 +94,19 @@ local function handle(_,event,arg)
     if not P.db then return end
     if event=="PLAYER_LOGIN" then
         P.trackerReady=true
-        P.MarkPending();P.InstallAH();P.UpdateMini()
+        P.MarkPending();if P.Allowed() then P.InstallAH() end
         P.RestorePurchases()
-        if P.repaired then P.Say(L("已整理重复的物品条目。","Duplicate list entries were repaired.")) end
+        if P.repaired and P.Allowed() then P.Say(L("已整理重复的物品条目。","Duplicate list entries were repaired.")) end
         entered()
     elseif event=="PLAYER_LEAVING_WORLD" then
         loading=true;P.bagsReady=false
     elseif event=="PLAYER_ENTERING_WORLD" then entered()
     elseif event=="PLAYER_LOGOUT" then P.SavePurchases()
+    elseif event=="PLAYER_LEVEL_UP" then
+        if (tonumber(arg) or 0)>=60 then P.reached60=true end
+        P.materialsDirty=true;P.UpdateMini()
+        if P.Allowed() then P.InstallAH();P.Changed() end
+    elseif not P.Allowed() then return
     elseif event=="AUCTION_HOUSE_SHOW" then P.InstallAH();P.Scan();P.UpdateDock();P.Changed()
         P.Refresh()
     elseif event=="AUCTION_HOUSE_CLOSED" then P.ItemResults(nil);P.CancelSearch();if dock then dock:Hide() end;P.Changed()
@@ -121,11 +134,11 @@ local function handle(_,event,arg)
         P.Changed()
     elseif event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_SPECIALIZATION_CHANGED" or event=="ACTIVE_COMBAT_CONFIG_CHANGED" or event=="GROUP_ROSTER_UPDATE" then
         checkGroup();P.Changed()
-    elseif event=="SPELLS_CHANGED" or event=="TRAIT_CONFIG_UPDATED" or event=="PLAYER_LEVEL_UP" then
+    elseif event=="SPELLS_CHANGED" or event=="TRAIT_CONFIG_UPDATED" then
         P.materialsDirty=true;P.Changed()
     else P.Changed() end
 end
-for _,event in ipairs({"ADDON_LOADED","PLAYER_LOGIN","PLAYER_LOGOUT","PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED",
+for _,event in ipairs({"PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","ZONE_CHANGED_NEW_AREA","ADDON_LOADED","PLAYER_LOGIN","PLAYER_LOGOUT","PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED",
     "ACTIVE_TALENT_GROUP_CHANGED","ACTIVE_COMBAT_CONFIG_CHANGED","PLAYER_SPECIALIZATION_CHANGED","GROUP_ROSTER_UPDATE",
     "PLAYER_LEAVING_WORLD","BANKFRAME_CLOSED","CURSOR_CHANGED","ITEM_LOCK_CHANGED","GET_ITEM_INFO_RECEIVED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","COMMODITY_PURCHASE_SUCCEEDED","COMMODITY_PURCHASE_FAILED",
     "MAIL_SHOW","MAIL_INBOX_UPDATE","MAIL_CLOSED","BANKFRAME_OPENED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",

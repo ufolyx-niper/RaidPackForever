@@ -140,7 +140,7 @@ end
 function P.UpdateTracker()
     if not P.trackerReady then return end
     local s=P.TrackerSettings()
-    if preview and InCombatLockdown() then preview=false end
+    if preview and (not P.Allowed() or InCombatLockdown()) then preview=false end
     local list,slot,profile
     if not preview then list,slot,profile=P.Active() end
     if not s or (not preview and (not list or s.show==false or not P.db.enabled or P.Muted(slot))) then
