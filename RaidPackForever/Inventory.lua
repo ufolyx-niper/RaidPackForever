@@ -33,7 +33,13 @@ function P.Name(id)
         P.requested=P.requested or {}
         if not P.requested[id] then P.requested[id]=true; C_Item.RequestLoadItemDataByID(id) end
     end
-    if name and name~="" then return name end
+    if name and name~="" then
+        P.loadedNames=P.loadedNames or {}
+        P.loadedNames[id]=name
+        return name
+    end
+    local fallback=P.StaticName(id)
+    if fallback then return fallback end
     if id==13511 then return L("精炼智慧合剂","Flask of Distilled Wisdom") end
     return string.format(L("物品名称加载中（%d）","Loading item (%d)"),id)
 end
@@ -86,7 +92,7 @@ function P.Numbers(row,bagsOnly)
     local buy=math.max(0,missing-transit-(bagsOnly and 0 or bank+mail))
     -- A just-purchased unit already indexed by Syndicator still counts once in bags-only shopping.
     if bagsOnly then buy=math.max(0,missing-purchased) end
-    if P.SelfPrep(row) then buy=0 end
+    if P.SelfPrep(row) then buy=0;transit=0;purchased=0 end
     return {personal=P.SelfPrep(row) and P.IDs(row)[1],bags=bags,bank=bank,mail=mail,bankKnown=bankKnown,mailKnown=mailKnown,
         purchased=purchased,transit=transit,missing=missing,buy=buy,review=review}
 end

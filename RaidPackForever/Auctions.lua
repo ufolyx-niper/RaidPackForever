@@ -2,6 +2,20 @@ local _,P=...
 local L=P.L
 local intent,issuing
 function P.CancelSearch() intent=nil end
+-- Materials are searched separately. Never prefill the finished item's quantity.
+function P.SearchMaterial(product,id)
+    P.CancelSearch()
+    local valid=false
+    for _,mat in ipairs(P.exchange[product] or {}) do if mat==id then valid=true end end
+    local ah=C_AuctionHouse
+    if not valid or not (AuctionHouseFrame and AuctionHouseFrame:IsShown() and ah and ah.MakeItemKey and ah.SearchForItemKeys) then return end
+    if ah.IsThrottledMessageSystemReady and not ah.IsThrottledMessageSystemReady() then
+        return P.Say(L("拍卖行繁忙，请稍后搜索。","Auction house busy. Try again shortly."))
+    end
+    if not pcall(ah.SearchForItemKeys,{ah.MakeItemKey(id)},{}) then
+        P.Say(L("搜索未完成，请手动搜索。","Search unavailable. Use the auction house search."))
+    end
+end
 function P.Search(row,bagsOnly)
     if P.SelfPrep(row) then P.CancelSearch();return end
     local ah=C_AuctionHouse

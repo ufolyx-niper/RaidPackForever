@@ -49,3 +49,16 @@ https://endgametools.com/zh-CN/wow-forever/items/12404
 https://classicwowforever.com/news/wow-forever-rogue-poisons-bind-on-pickup/
 https://foreverdb.net/zh/item/20844-deadly-poison-v
 毒药交易条件的资料有出入，预设毒药按自行准备处理。各物资目标数量均为可调整的插件默认值。
+
+0.5.0 目录、职业建议、属性持续时间与兑换材料
+https://wow.blizzard.cn/news/24315281/index.html
+https://www.wowhead.com/forever/guide/consumables-elixirs-stacking-overview-guide
+https://www.wowhead.com/forever/spell=16329/juju-might
+https://www.wowhead.com/forever/cn/item=12431
+https://www.wowhead.com/forever/cn/item=11565
+https://www.wowhead.com/forever/guide/classes/hunter/survival/enchants-consumables-pve-dps
+https://www.icy-veins.com/wow-forever/
+https://wuxianwow.com/item/250341
+https://wuxianwow.com/item/11563
+https://wuxianwow.com/item/12460
+物品名称和编号参考无限图鉴及 Forever 客户端数据。职业分组与初始备货量为插件建议。热修调整的是药剂持续时间。

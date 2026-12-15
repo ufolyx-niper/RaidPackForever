@@ -1,6 +1,8 @@
 local _,P=...
 local L=P.L
 local personal={[6265]=true,[8928]=true,[20844]=true,[8927]=true,[8985]=true}
+for id in pairs(P.exchange) do personal[id]=true end
+personal[12662]=true
 function P.Personal(id) return personal[id] end
 function P.SelfPrep(row) return personal[P.IDs(row)[1]] end
 function P.PrepareText(id,n)

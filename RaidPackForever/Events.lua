@@ -40,7 +40,7 @@ function P.UpdateDock()
     if review then status=L("请核对邮箱","Check mail")
     elseif buy and buy>0 then status=string.format(L("还需采购 %d 项","Buy %d items"),buy)
     elseif count>selfPrep then status=L("采购已齐，待取","Shopping done · collect")
-    elseif selfPrep>0 then status=L("职业物资","Class supplies").." · "..string.format(L("缺 %d 项","%d missing"),selfPrep) end
+    elseif selfPrep>0 then status=L("自行准备","Prepare separately").." · "..string.format(L("缺 %d 项","%d missing"),selfPrep) end
     dock:SetText(status)
     dock:Show()
 end
@@ -116,6 +116,10 @@ local function handle(_,event,arg)
         P.materialsDirty=true;P.UpdateMini()
         if P.Allowed() then P.InstallAH();P.Changed() end
     elseif not P.Allowed() then return
+    elseif event=="GET_ITEM_INFO_RECEIVED" and P.pendingNames and P.pendingNames[arg] then
+        P.pendingNames[arg]=nil
+        P.RememberName(arg,C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(arg))
+        P.Changed()
     elseif event=="AUCTION_HOUSE_SHOW" then P.InstallAH();P.Scan();P.UpdateDock();P.Changed()
         P.Refresh()
     elseif event=="AUCTION_HOUSE_CLOSED" then P.ItemResults(nil);P.CancelSearch();if dock then dock:Hide() end;P.Changed()

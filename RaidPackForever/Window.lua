@@ -1,9 +1,9 @@
 local _,P=...
 local L=P.L
 local win,body,scroll,rows,used
-local owner,selected,mode,bagsOnly,confirm,undo,pendingKey,pendingQty
+local owner,selected,mode,bagsOnly,confirm,undo
 local fieldVisible
-local query=""
+local query,page,expanded="",1,{}
 local function text(parent,x,y,w,h,value,size)
     local f=parent:CreateFontString(nil,"OVERLAY",size or "GameFontHighlight")
     f:SetPoint("TOPLEFT",x,-y);f:SetSize(w,h);f:SetJustifyH("LEFT");f:SetText(value);return f
@@ -34,7 +34,7 @@ local function guarded(fn)
         P.Refresh()
     end
 end
-local function line(label,right,fn,icon,colour,section,editable)
+local function line(label,right,fn,icon,colour,section,editable,tipID)
     used=used+1
     local b=rows[used]
     if not b then
@@ -57,17 +57,23 @@ local function line(label,right,fn,icon,colour,section,editable)
     b.label:ClearAllPoints();b.label:SetPoint("TOPLEFT",icon and 34 or 12,0)
     if section then b.label:SetTextColor(.54,.84,.78) else b.label:SetTextColor(.94,.96,.96) end
     b.right:SetTextColor(unpack(colour or {0.76,0.82,0.84}))
+    if b.tipID and b.tipID~=tipID and GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+    b.tipID=nil
+    b:SetScript("OnEnter",nil);b:SetScript("OnLeave",nil)
     b:EnableMouse(fn~=nil)
     b:SetScript("OnClick",guarded(fn));b:Show()
     return b
 end
 local function itemIcon(id)
-    return C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id) or 134400
+    local icon=C_Item and C_Item.GetItemIconByID and C_Item.GetItemIconByID(id)
+    local instant=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if not icon and instant then icon=select(5,instant(id)) end
+    return icon or (GetItemIcon and GetItemIcon(id)) or 134400
 end
 local lastPage
 local function draw() P.Refresh() end
 local function endEdit()
-    owner=nil;selected=nil;mode=nil;confirm=nil;undo=nil;pendingKey=nil
+    owner=nil;selected=nil;mode=nil;confirm=nil;undo=nil
 end
 local function displayName(list,g)
     local fallback=(list.role and P.labels[list.role]) or L("备货","Supplies")
@@ -80,7 +86,7 @@ local function setField(label,value,apply,numeric,action)
     fieldVisible=true
     win.fieldLabel:SetText(label);win.entry:Show();win.apply:Show()
     win.apply:SetText(action or L("应用","Apply"))
-    if win.fieldKey~=label or not win.entry:HasFocus() then win.entry:SetText(tostring(value or "")) end
+    if win.fieldKey~=label or not win.entry:HasFocus() then win.entry:SetNumeric(numeric or false);win.entry:SetText(tostring(value or "")) end
     win.fieldKey=label;win.entry:SetNumeric(numeric or false)
     local function saveField()
         local v=win.entry:GetText()
@@ -103,6 +109,16 @@ local function detail(list,g,row)
     end
     if n.personal then line(P.Label(row),P.Restock(n),nil,nil,nil,true)
     else line(L("建议购买","Suggested purchase"),n.review and L("请先核对邮箱","Check your mailbox") or tostring(n.buy),nil,nil,{1,.81,.48},true) end
+    local id=P.IDs(row)[1]
+    if P.CatalogNote(id) then line(P.CatalogNote(id),"",nil,nil,nil,true).label:SetWidth(574) end
+    if P.exchange[id] then
+        line(L("兑换材料","Turn-in materials"),L("背包","Bags"),nil,nil,nil,true)
+        for _,mat in ipairs(P.exchange[id]) do
+            local atAH=AuctionHouseFrame and AuctionHouseFrame:IsShown()
+            line(P.Name(mat),tostring(P.bags[mat] or 0)..(atAH and L("   搜索材料","   Search material") or ""),
+                atAH and function() win:Hide();P.SearchMaterial(id,mat) end or nil,itemIcon(mat))
+        end
+    end
     line(L("银行库存","In bank"),stored(n.bank,n.bankKnown))
     line(L("邮箱库存","In mailbox"),stored(n.mail,n.mailKnown))
     if n.transit>0 then line(L("已买待收","Purchased, awaiting delivery"),tostring(n.transit)) end
@@ -244,7 +260,7 @@ local function homeRow(list,row)
     end)
 end
 
-local function navigate(nextMode) mode=nextMode;selected=nil;confirm=nil;pendingKey=nil;draw() end
+local function navigate(nextMode) mode=nextMode;selected=nil;confirm=nil;draw() end
 local function home() navigate(nil) end
 local function supplyPage(list,profile,top)
     local s=P.SupplySettings(list)
@@ -343,56 +359,74 @@ end
 local function catalogPage(list,g,profile,top)
     win.heading:SetText(profile=="daily" and L("添加到日常","Add to Daily") or L("添加到团本","Add to Raid"))
     top(3,L("返回清单","Back to list"),home)
-    if pendingKey then
-        local candidate=P.NewRow(pendingKey)
-        line(P.Label(candidate),tostring(P.Stack(P.IDs(candidate)[1]) or "?")..L(" 个一组"," per stack"))
-        setField(L("准备带","Target quantity"),pendingQty,function(v)
-            if not P.Quantity(candidate,v) then win.entry:SetFocus();win.sub:SetText(L("请输入 1 至 9999 的整数。","Enter a whole number from 1 to 9999."));return end
-            if not P.Add(list,candidate.key) then win.sub:SetText(L("清单已有此物品。","Already on this list"));return end
-            list.rows[#list.rows]=candidate;list.pending=nil;undo=nil;home();changed()
-        end,true,L("添加","Add"))
-        top(4,L("重新选择","Choose another"),function() pendingKey=nil;draw() end)
-    else
-        local occupied={}
-        for _,r in ipairs(list.rows) do for _,id in ipairs(P.IDs(r)) do occupied[id]=true end end
-        local function pick(candidate)
-            for _,id in ipairs(P.IDs(candidate)) do
-                if occupied[id] then win.sub:SetText(L("清单已有此物品。","Already on this list"));return end
-            end
-            local size=P.Stack(P.IDs(candidate)[1])
-            pendingKey=candidate.key
-            pendingQty=profile=="daily" and (size or "") or candidate.quantity
-            draw()
-        end
-        setField(L("名称、ID 或链接","Name, ID or link"),query,function(v)
-            local id=tonumber(v:match("item:(%d+)") or v:match("^%s*(%d+)%s*$"))
-            if id then
-                local candidate=P.NewRow("item"..id)
-                if candidate then pick(candidate) else win.sub:SetText(L("物品 ID 无效","Invalid item ID")) end
-            else query=v:lower();draw() end
-        end,false,L("搜索","Search"))
-        local offered={}
-        local function offer(key)
-            if offered[key] then return end
-            offered[key]=true
-            local candidate=P.NewRow(key)
-            local words={P.Label(candidate)}
-            local exists=false
-            for _,id in ipairs(P.IDs(candidate)) do
-                words[#words+1]=P.Name(id);exists=exists or occupied[id]
-            end
-            if table.concat(words," "):lower():find(query,1,true) then
-                line(words[1],exists and L("已在清单","Already on this list") or L("选择","Choose"),
-                    not exists and function() pick(candidate) end or nil,itemIcon(P.IDs(candidate)[1]))
-            end
-        end
-        for _,key in ipairs(P.ClassCatalog()) do offer(key) end
-        for _,key in ipairs(P.catalogOrder) do offer(key) end
-        if used==0 then line(L("没有匹配项，可输入物品链接或 ID","No match. Enter an item link or ID.")) end
+    local function search(v)
+        query=v:match("^%s*(.-)%s*$")
+        page=1
+        P.Refresh(true)
     end
+    top(4,L("清空搜索","Clear search"),function() win.entry:ClearFocus();search("") end)
+    setField(L("名称、ID 或链接","Name, ID or link"),query,search,false,L("搜索","Search"))
+    local occupied={}
+    for _,r in ipairs(list.rows) do for _,id in ipairs(P.IDs(r)) do occupied[id]=true end end
+    local sections=P.CatalogResults(list,profile,query)
+    local entries=sections.results or {}
+    if query=="" then
+        for _,group in ipairs(P.sections) do
+            local key,label=unpack(group)
+            if sections[key] then
+                entries[#entries+1]={header=label,key=key}
+                if expanded[key] then
+                    for _,entry in ipairs(sections[key]) do entries[#entries+1]=entry end
+                end
+            end
+        end
+    end
+    local pages=math.max(1,math.ceil(#entries/24))
+    page=math.min(page,pages)
+    if page>1 then line(L("上一页","Previous page"),page.." / "..pages,function() page=page-1;P.Refresh(true) end) end
+    for i=(page-1)*24+1,math.min(#entries,page*24) do
+        local entry=entries[i]
+        if entry.header then
+            local key=entry.key
+            line(entry.header,expanded[key] and "−" or "+",function()
+                expanded[key]=not expanded[key];draw()
+            end,nil,nil,true)
+        else
+            local candidate,id=entry.row,entry.id
+            local exists=false
+            for _,member in ipairs(P.IDs(candidate)) do if occupied[member] then exists=true end end
+            local label=P.Label(candidate)
+            if #P.IDs(candidate)>1 and query~="" then label=P.Name(id).." · "..label end
+            local function add()
+                if not P.Add(list,candidate.key) then draw();return end
+                list.rows[#list.rows].quantity=candidate.quantity
+                local name=C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+                if name then P.RememberName(id,name)
+                else P.pendingNames=P.pendingNames or {};P.pendingNames[id]=true end
+                undo=nil
+                changed()
+            end
+            local b=line(label,exists and L("已在清单","Already on this list") or L("添加","Add"),
+                not exists and add or nil,itemIcon(id),nil,nil,nil,id)
+            b.tipID=id
+            b:EnableMouse(true)
+            b:SetScript("OnEnter",function(self)
+                if not GameTooltip then return end
+                GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+                if GameTooltip.SetItemByID then GameTooltip:SetItemByID(id) else GameTooltip:SetHyperlink("item:"..id) end
+                local note=P.CatalogNote(id)
+                if note then GameTooltip:AddLine(note,1,.82,.35,true) end
+                GameTooltip:Show()
+            end)
+            b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
+        end
+    end
+    if page<pages then line(L("下一页","Next page"),page.." / "..pages,function() page=page+1;P.Refresh(true) end) end
+    if used==0 then line(L("没有匹配项，可输入物品链接或 ID","No match. Enter an item link or ID.")) end
 end
+
 local function checklistPage(list,g,profile,top)
-    top(3,profile=="daily" and L("添加到日常","Add to Daily") or L("添加到团本","Add to Raid"),function() query="";navigate("catalog") end)
+    top(3,profile=="daily" and L("添加到日常","Add to Daily") or L("添加到团本","Add to Raid"),function() query,page,expanded="",1,{basic=true,extra=true};navigate("catalog") end)
     top(4,L("设置","Settings"),function() navigate("settings") end)
     local total=0
     for _,r in ipairs(list.rows) do
@@ -431,9 +465,9 @@ function P.Refresh(resetScroll)
     local list,g,profile=P.Active()
     if owner~=list then endEdit();owner=list end
     used=0
-    local page=table.concat({mode or "list",selected or "",tostring(g),profile or ""},"/")
-    if page~=lastPage or resetScroll then scroll:SetVerticalScroll(0);win.entry:ClearFocus();win.fieldKey=nil end
-    lastPage=page
+    local viewKey=table.concat({mode or "list",selected or "",tostring(g),profile or ""},"/")
+    if viewKey~=lastPage or resetScroll then scroll:SetVerticalScroll(0);win.entry:ClearFocus();win.fieldKey=nil end
+    lastPage=viewKey
     fieldVisible=false
     local function top(i,label,fn)
         buttonSet(win.actions[i],label,fn and function() if P.Active()==list then fn() else draw() end end)

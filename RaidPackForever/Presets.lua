@@ -46,16 +46,16 @@ end
 
 -- Counts are per item and per night. Each pair is a catalog key and a target.
 local kits={
-    hunter={"agi",30,"mongoose",30,"wisdom",2,"mana",20},
-    heal={"heal",30,"mageblood",30,"wisdom",2,"mana",30},
-    caster={"spell",30,"arcane",30,"power",2,"mana",20},
-    warlock={"spell",30,"arcane",30,"power",2,"mana",10,"health",5},
-    warrior={"str",30,"mongoose",30,"health",10},
-    rogue={"agi",30,"mongoose",30,"health",10},
-    melee={"str",30,"mongoose",30,"mana",15,"health",5},
-    cat={"str",30,"mongoose",30,"mana",10,"health",5},
-    tank={"sta",30,"defense",30,"titans",2,"health",15},
-    manaTank={"sta",30,"defense",30,"titans",2,"health",10,"mana",10},
+    hunter={"agi",30,"mongoose",20,"wisdom",2,"mana",20},
+    heal={"heal",30,"mageblood",20,"wisdom",2,"mana",30},
+    caster={"spell",30,"arcane",20,"power",2,"mana",20},
+    warlock={"spell",30,"arcane",20,"power",2,"mana",10,"health",5},
+    warrior={"str",30,"mongoose",20,"health",10},
+    rogue={"agi",30,"mongoose",20,"health",10},
+    melee={"str",30,"mongoose",20,"mana",15,"health",5},
+    cat={"str",30,"mongoose",20,"mana",10,"health",5},
+    tank={"sta",30,"defense",20,"titans",2,"health",15},
+    manaTank={"sta",30,"defense",20,"titans",2,"health",10,"mana",10},
 }
 function P.Recommend(role,mode)
     local _,class=UnitClass("player")
