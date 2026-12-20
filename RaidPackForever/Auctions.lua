@@ -36,7 +36,9 @@ function P.Search(row,bagsOnly)
     if not ok then intent=nil;P.Say(L("搜索未完成，请手动搜索。","Search unavailable. Use the auction house search.")) end
 end
 function P.Fill()
-    if not intent or intent.profile~=P.Active() then intent=nil;return end
+    if not intent then return end
+    local list=P.Active() -- changing talent tree or ammo can cancel the search
+    if not intent or not list or intent.profile~=list then intent=nil;return end
     local house=AuctionHouseFrame
     local frame=house and house.CommoditiesBuyFrame
     if not (frame and frame:IsShown()) then return end
@@ -46,8 +48,6 @@ function P.Fill()
     if intent.filled==id or P.waiting or (frame.ItemList and not frame.ItemList:IsShown()) then return end
     if display:GetQuantitySelected()~=1 then intent=nil;return end
     local event=AuctionHouseFrameMixin and AuctionHouseFrameMixin.Event and AuctionHouseFrameMixin.Event.CommoditiesQuantitySelectionChanged
-    local list=P.Active()
-    if not list then return end
     for _,row in ipairs(list.rows) do
         if row.key==intent.key and not row.disabled[id] then
             local n=P.Numbers(row,intent.bagsOnly)

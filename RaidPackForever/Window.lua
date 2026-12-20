@@ -132,13 +132,14 @@ local function detail(list,g,row)
                         for _,k in ipairs(P.IDs(row)) do if k~=id and not row.disabled[k] then other=true end end
                         if not other then return P.Say(L("请至少保留一种物品。","Keep at least one item.")) end
                     end
-                    row.disabled[id]=not row.disabled[id] or nil;draw();P.Changed()
+                    list.preset=nil;row.disabled[id]=not row.disabled[id] or nil;draw();P.Changed()
                 end,itemIcon(id))
         end
     end
     local _,_,profile=P.Active()
     local limit=P.AlertLimit(row,profile)
     local function policy(value)
+        if not row.automatic and not row.ammo then list.preset=nil end
         row.travelLimit=value
         draw();P.Changed()
     end
@@ -234,6 +235,7 @@ local function homeRow(list,row)
         if not P.Quantity(row,value) then
             c.entry:SetFocus();win.sub:SetText(L("请输入 1 至 9999 的整数。","Enter a whole number from 1 to 9999."));return
         end
+        if not row.automatic and not row.ammo then list.preset=nil end
         c.entry:ClearFocus();c.entry:SetText(tostring(row.quantity));undo=nil;changed()
     end
     c.minus:SetScript("OnClick",function() save(math.max(1,row.quantity-1)) end)
@@ -245,6 +247,7 @@ local function homeRow(list,row)
         if not current() then return end
         for i,r in ipairs(list.rows) do
             if r==row then
+                if not row.automatic and not row.ammo then list.preset=nil end
                 P.RememberSupply(list,row)
                 table.remove(list.rows,i)
                 if row.ammo then
@@ -331,6 +334,7 @@ local function templatePage(list,g,profile,top)
     top(3,L("返回清单","Back to list"),home)
     local function choice(key,label,role,source)
         local preview=source and P.Copy(source) or {}
+        if source and preview.ammo then preview.ammo.learned=nil end
         if not source then P.ApplyPreset(preview,role,profile) end
         P.SyncSupplies(preview,profile)
         P.SyncAmmo(preview,profile)
@@ -399,6 +403,7 @@ local function catalogPage(list,g,profile,top)
             if #P.IDs(candidate)>1 and query~="" then label=P.Name(id).." · "..label end
             local function add()
                 if not P.Add(list,candidate.key) then draw();return end
+                list.preset=nil
                 list.rows[#list.rows].quantity=candidate.quantity
                 local name=C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
                 if name then P.RememberName(id,name)
@@ -494,6 +499,9 @@ function P.Refresh(resetScroll)
             if not P.SelfPrep(row) and AuctionHouseFrame and AuctionHouseFrame:IsShown() then
                 top(4,L("在拍卖行搜索","Search Auction House"),function() local policy=bagsOnly;win:Hide();P.Search(row,policy) end)
             end
+            if row.ammo then
+                line(L("猎人弹药","Hunter ammo"),P.Name(P.IDs(row)[1]).."  ›",function() navigate(row.ammo) end)
+            end
             detail(list,g,row)
         elseif mode=="supplies" then
             supplyPage(list,profile,top)
@@ -502,12 +510,22 @@ function P.Refresh(resetScroll)
             local id=P.AmmoID(list,profile,kind)
             top(3,L("职业物资","Class supplies"),function() navigate("supplies") end)
             win.heading:SetText(title.." · "..(kind=="arrow" and L("箭","Arrows") or L("子弹","Bullets")))
-            line(P.Name(id),tostring(id),nil,itemIcon(id))
+            local fixed=list.ammo[kind]
+            local known=false
+            for _,choice in ipairs(P.ammoChoices[kind]) do if choice==id then known=true end end
+            win.sub:SetText((not fixed and L("自动","Auto") or known and L("已选","Selected") or L("自定义","Custom")).." · "..P.Name(id))
             local function saved()
                 undo=nil;P.CancelSearch();navigate("supplies");P.Changed()
             end
-            line(L("恢复默认","Reset to default"),P.Name(P.AmmoID(nil,profile,kind)),function()
-                list.ammo[kind]=nil;saved()
+            for _,choice in ipairs(P.ammoChoices[kind]) do
+                local state=fixed==choice and L("已选","Selected") or
+                    (not fixed and id==choice and L("自动","Auto") or tostring(choice))
+                line(P.Name(choice),state,function()
+                    if P.SetAmmo(list,kind,tostring(choice)) then saved() end
+                end,itemIcon(choice))
+            end
+            line(L("恢复默认","Reset to default"),L("自动","Auto").." · "..P.Name(P.AmmoID(nil,profile,kind)),function()
+                P.ResetAmmo(list,kind);saved()
             end)
             setField(L("物品 ID 或链接","Item ID or link"),id,function(v)
                 if P.SetAmmo(list,kind,v) then saved()

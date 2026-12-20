@@ -3,6 +3,11 @@ local L=P.L
 local personal={[6265]=true,[8928]=true,[20844]=true,[8927]=true,[8985]=true}
 for id in pairs(P.exchange) do personal[id]=true end
 personal[12662]=true
+personal[12654]=true -- Doomshot is bind-on-pickup.
+-- Conjured healthstones, including improved ranks, are never shopping targets.
+for _,id in ipairs({5512,5511,5509,5510,9421,19004,19005,19006,19007,19008,19009,19010,19011,19012,19013}) do
+    personal[id]=true
+end
 function P.Personal(id) return personal[id] end
 function P.SelfPrep(row) return personal[P.IDs(row)[1]] end
 function P.PrepareText(id,n)

@@ -5,11 +5,13 @@ function P.Allowed()
 end
 function P.Hunter() return select(2,UnitClass("player"))=="HUNTER" end
 local defaults={daily={arrow=11285,bullet=11284},raid={arrow=18042,bullet=15997}}
+P.ammoChoices={arrow={11285,18042,274387,12654},bullet={11284,15997,274388}}
+local advanced={arrow=274387,bullet=274388}
 local function subtype(id,expected)
     local get=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
     if not id or not get then return end
     local ok,_,_,_,_,_,class,sub=pcall(get,id)
-    if ok and class==expected then return sub end
+    if ok and not (issecretvalue and (issecretvalue(class) or issecretvalue(sub))) and class==expected then return sub end
 end
 local function inventory(slot)
     if not GetInventoryItemID then return end
@@ -21,14 +23,30 @@ local function weapon()
     if sub==2 or sub==18 then return "arrow" end
     if sub==3 then return "bullet" end
 end
+-- Read-only, also used by previews and checks of the inactive list.
 function P.AmmoID(list,mode,kind)
-    return list and list.ammo and list.ammo[kind] or defaults[mode][kind]
+    local a=list and list.ammo
+    if a and a[kind] then return a[kind] end
+    if mode=="raid" then
+        local current=inventory(INVSLOT_AMMO or 0)
+        if current==advanced[kind] or (a and a.learned and a.learned[kind]==advanced[kind]) then
+            return advanced[kind]
+        end
+    end
+    return defaults[mode][kind]
+end
+function P.ResetAmmo(list,kind)
+    list.ammo[kind]=nil
+    if list.ammo.learned then list.ammo.learned[kind]=nil end
 end
 function P.SetAmmo(list,kind,value)
+    if not P.ammoChoices[kind] or not list.ammo then return false end
     local id=tonumber(value:match("item:(%d+)") or value:match("^%s*(%d+)%s*$"))
     if not id or id<1 or id>=2147483648 then return false end
-    local sub=subtype(id,6)
-    if sub~=(kind=="arrow" and 2 or 3) then return false end
+    local preset=false
+    for _,v in ipairs(P.ammoChoices[kind]) do if id==v then preset=true end end
+    if not preset and subtype(id,6)~=(kind=="arrow" and 2 or 3) then return false end
+    P.ResetAmmo(list,kind)
     list.ammo[kind]=id
     return true
 end
@@ -38,17 +56,25 @@ function P.RememberAmmo(list,row)
         list.ammo[row.ammo.."Prefs"]={quantity=row.quantity,limit=row.travelLimit}
     end
 end
-function P.SyncAmmo(list,mode)
+function P.SyncAmmo(list,mode,active)
     local kind,key
     if mode and P.Hunter() then
         list.ammo=list.ammo or {}
         if not list.ammo.off then kind=weapon() end
-        if kind then key="item"..P.AmmoID(list,mode,kind) end
+        if kind then
+            local id=P.AmmoID(list,mode,kind)
+            if active and mode=="raid" and not list.ammo[kind] and id==advanced[kind] then
+                list.ammo.learned=list.ammo.learned or {}
+                list.ammo.learned[kind]=id
+            end
+            key="item"..id
+        end
     end
     for i=#(list.rows or {}),1,-1 do
         local row=list.rows[i]
         if type(row)=="table" and row.ammo then
             if kind and row.ammo==kind and row.key==key then return end
+            if active then P.CancelSearch() end
             P.RememberAmmo(list,row)
             table.remove(list.rows,i)
         end

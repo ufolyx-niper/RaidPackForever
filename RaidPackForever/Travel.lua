@@ -2,7 +2,7 @@ local _,P=...
 local L=P.L
 local common={agi=true,str=true,ap=true,sta=true,int=true,spell=true,heal=true,spirit=true,
     mongoose=true,mageblood=true,arcane=true,defense=true,mana=true,health=true}
-local commonIDs={}
+local commonIDs={[250329]=true,[250333]=true,[21546]=true,[9264]=true,[250343]=true,[6373]=true}
 for key in pairs(common) do
     for _,id in ipairs(P.catalog[key].ids) do commonIDs[id]=true end
 end

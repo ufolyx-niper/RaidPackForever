@@ -39,12 +39,57 @@ function P.Init()
         end
     end
     db.schemaVersion=2
-    RaidPackForeverDB=db;P.db=db;P.future=nil;P.materialsDirty=true
+    RaidPackForeverDB=db;P.db=db;P.future=nil;P.materialsDirty=true;P.talentsDirty=true
 end
 local lastChecked
-function P.ApplyPreset(list,role,mode)
+-- Only the client-created raid list may follow a later respec. No inference from
+-- a legacy list, even when it happens to match the previous defaults exactly.
+local function remember(list,tree)
+    local mark={tree=tree,role=list.role,rows={}}
+    for _,r in ipairs(list.rows) do
+        if not r.automatic and not r.ammo then
+            mark.rows[#mark.rows+1]={key=r.key,quantity=r.quantity}
+        end
+    end
+    list.preset=mark
+end
+local function follow(list,tree)
+    local mark=list.preset
+    if not tree or tree==mark.tree then return end
+    local role=P.RoleForTree(tree)
+    local keep={rows={}}
+    local n=0
+    if list.role~=mark.role then list.preset=nil;return end
+    for _,r in ipairs(list.rows) do
+        if r.automatic or r.ammo then
+            keep.rows[#keep.rows+1]=r
+        else
+            n=n+1
+            local original=mark.rows[n]
+            if not original or r.key~=original.key or r.quantity~=original.quantity
+                or r.travelLimit~=nil or next(r.disabled) then
+                list.preset=nil;return
+            end
+        end
+    end
+    if n~=#mark.rows then list.preset=nil;return end
+    local rows=P.Recommend(role,"raid",tree)
+    for _,r in ipairs(rows) do
+        if (list.omit and list.omit[r.key]) or not P.Add(keep,r.key) then list.preset=nil;return end
+    end
+    -- Commit only after checking the entire replacement for overlaps.
+    for _,r in ipairs(list.rows) do
+        if r.automatic or r.ammo then rows[#rows+1]=r end
+    end
+    list.rows=rows;list.role=role;list.pending=not role or nil
+    remember(list,tree)
+    P.CancelSearch()
+    P.materialsDirty=true
+end
+function P.ApplyPreset(list,role,mode,tree)
+    list.preset=nil
     list.ammo=nil;list.supplies=nil
-    list.role=role;list.rows=P.Recommend(role,mode)
+    list.role=role;list.rows=P.Recommend(role,mode,tree)
     list.pending=nil
     list.autoMaterials=true;list.omit=nil
     P.SyncSupplies(list,mode)
@@ -60,18 +105,30 @@ function P.Active()
     local list=store[g]
     if not list then
         list={name=""}
-        local role=P.Role()
+        local tree=P.Tree()
+        local role=P.RoleForTree(tree)
         if mode=="raid" and not role then list.rows={};list.pending=true;list.autoMaterials=true
-        else P.ApplyPreset(list,role,mode) end
+        else P.ApplyPreset(list,role,mode,tree or false) end
+        if mode=="raid" then remember(list,tree) end
         store[g]=list
     end
-    if list.pending then
-        local role=P.Role()
+    if mode=="raid" and list.preset and
+        (P.talentsDirty or P.materialsDirty or lastChecked~=list or not list.preset.tree) then
+        local tree=P.Tree()
+        P.talentsDirty=not tree
+        follow(list,tree)
+    end
+    if list.pending and not list.preset then
+        -- Old pending lists may already contain manually added items.
+        local tree=P.Tree()
+        local role=P.RoleForTree(tree)
         if role then
             list.role=role;list.pending=nil
             if list.autoMaterials==nil then list.autoMaterials=true end
-            for _,row in ipairs(P.Recommend(role,mode)) do
-                if P.Add(list,row.key) then list.rows[#list.rows]=row end
+            for _,row in ipairs(P.Recommend(role,mode,tree or false)) do
+                if not (list.omit and list.omit[row.key]) and P.Add(list,row.key) then
+                    list.rows[#list.rows]=row
+                end
             end
             P.materialsDirty=true
         end
@@ -81,7 +138,7 @@ function P.Active()
         P.materialsDirty=false
         P.SyncSupplies(list,mode)
     end
-    P.SyncAmmo(list,mode)
+    P.SyncAmmo(list,mode,true)
     return list,g,mode
 end
 function P.Muted(g)
@@ -96,9 +153,11 @@ function P.Switch(mode)
     P.ProfileChanged()
 end
 function P.CopyRows(dest,source)
+    dest.preset=nil;dest.pending=nil
     dest.supplies=P.Copy(source.supplies)
     P.materialsDirty=true
     dest.ammo=P.Copy(source.ammo)
+    if dest.ammo then dest.ammo.learned=nil end
     dest.rows=P.Copy(source.rows)
     dest.autoMaterials=source.autoMaterials
     dest.omit=P.Copy(source.omit)

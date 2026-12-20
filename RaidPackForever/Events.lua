@@ -81,6 +81,7 @@ local function checkGroup()
 end
 local function entered()
     loading=false
+    P.talentsDirty=true;P.materialsDirty=true
     P.UpdateMini()
     P.bagsReady=false
     checkGroup()
@@ -145,17 +146,18 @@ local function handle(_,event,arg)
     elseif event=="PLAYER_REGEN_DISABLED" then P.UpdateTracker();P.Changed()
     elseif event=="PLAYER_REGEN_ENABLED" then
         P.Changed()
-    elseif event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_SPECIALIZATION_CHANGED" or event=="ACTIVE_COMBAT_CONFIG_CHANGED" or event=="GROUP_ROSTER_UPDATE" then
+    elseif event=="ACTIVE_TALENT_GROUP_CHANGED" or event=="PLAYER_SPECIALIZATION_CHANGED" or event=="ACTIVE_COMBAT_CONFIG_CHANGED" or
+        event=="SPELLS_CHANGED" or event=="TRAIT_CONFIG_UPDATED" or event=="CHARACTER_POINTS_CHANGED" or event=="PLAYER_TALENT_UPDATE" then
+        P.talentsDirty=true;P.recheckSupplies=true;P.materialsDirty=true
         checkGroup();P.Changed()
-    elseif event=="SPELLS_CHANGED" or event=="TRAIT_CONFIG_UPDATED" then
-        P.recheckSupplies=true;P.materialsDirty=true;P.Changed()
+    elseif event=="GROUP_ROSTER_UPDATE" then checkGroup();P.Changed()
     else P.Changed() end
 end
 for _,event in ipairs({"PLAYER_EQUIPMENT_CHANGED","UNIT_INVENTORY_CHANGED","ZONE_CHANGED_NEW_AREA","ADDON_LOADED","PLAYER_LOGIN","PLAYER_LOGOUT","PLAYER_ENTERING_WORLD","BAG_UPDATE_DELAYED",
     "ACTIVE_TALENT_GROUP_CHANGED","ACTIVE_COMBAT_CONFIG_CHANGED","PLAYER_SPECIALIZATION_CHANGED","GROUP_ROSTER_UPDATE",
     "PLAYER_LEAVING_WORLD","BANKFRAME_CLOSED","CURSOR_CHANGED","ITEM_LOCK_CHANGED","GET_ITEM_INFO_RECEIVED","AUCTION_HOUSE_SHOW","AUCTION_HOUSE_CLOSED","COMMODITY_PURCHASE_SUCCEEDED","COMMODITY_PURCHASE_FAILED",
     "MAIL_SHOW","MAIL_INBOX_UPDATE","MAIL_CLOSED","BANKFRAME_OPENED","PLAYER_REGEN_ENABLED","PLAYER_REGEN_DISABLED",
-    "SPELLS_CHANGED","TRAIT_CONFIG_UPDATED","PLAYER_LEVEL_UP","ITEM_SEARCH_RESULTS_UPDATED","AUCTION_HOUSE_PURCHASE_COMPLETED","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
+    "SPELLS_CHANGED","TRAIT_CONFIG_UPDATED","CHARACTER_POINTS_CHANGED","PLAYER_TALENT_UPDATE","PLAYER_LEVEL_UP","ITEM_SEARCH_RESULTS_UPDATED","AUCTION_HOUSE_PURCHASE_COMPLETED","UI_SCALE_CHANGED","DISPLAY_SIZE_CHANGED"}) do
     pcall(frame.RegisterEvent,frame,event)
 end
 frame:SetScript("OnEvent",handle)

@@ -102,6 +102,33 @@ item(13935,"烤鲑鱼","Baked Salmon","food")
 item(249870,"先知茶","Sage's Tea","food")
 item(249876,"邪恶冰沙","Wicked Smoothie","food",nil,"精神")
 
+-- Searchable alternatives and situational supplies are not mandatory shopping.
+item(7676,"蓟叶茶","Thistle Tea","combat",10,"菊花茶 能量 energy")
+item(13442,"强效怒气药水","Mighty Rage Potion","combat",10,"怒气 rage")
+item(250949,"特效修补药水","Major Mender's Potion","combat",5,"治疗 healing")
+item(18262,"元素磨刀石","Elemental Sharpening Stone","weapon",8,"近战 爆击 暴击")
+item(13928,"烤鱿鱼","Grilled Squid","food",20,"爆击 暴击 crit")
+item(277500,"强效烈焰注入卷轴","Scroll of Imbue Greater Flame","weapon",5,"法杖 火焰 staff fire")
+item(277501,"强效冰霜注入卷轴","Scroll of Imbue Greater Frost","weapon",5,"法杖 staff")
+item(277502,"精确注入卷轴","Scroll of Imbue Precision","weapon",5,"法杖 爆击 暴击 staff crit")
+item(250335,"强效坚韧药剂","Elixir of Greater Fortitude","buff",20,"生命 health")
+item(9187,"强效敏捷药剂","Elixir of Greater Agility","buff",20)
+item(250328,"狡诈药剂","Elixir of Cunning","buff",20,"敏捷 智力 agility intellect")
+item(250338,"先知药剂","Elixir of Sages","buff",20,"精神 爆击 暴击 spirit crit")
+item(250340,"次级魔血药剂","Lesser Mageblood Elixir","buff",20,"回蓝 mp5")
+item(247755,"初级威力药剂","Elixir of Minor Force","buff",5,"物理伤害")
+item(9088,"阿尔萨斯的礼物","Gift of Arthas","buff",5,"暗抗")
+item(21151,"黑标美味朗姆酒","Rumsey Rum Black Label","food",5,"耐力 stamina")
+item(18284,"克雷格的烈酒","Kreeg's Stout Beatdown","food",5,"精神 spirit")
+item(9224,"屠魔药水","Potion of Demon Slaying","situ",5,"恶魔 屠魔药剂")
+item(250954,"元素清除药水","Potion of Elemental Purging","situ",5)
+item(250953,"龙火药水","Dragonfire Potion","combat",5)
+item(250951,"腐蚀烟雾药水","Caustic Smog Potion","combat",5)
+item(260814,"安全型号灵巧炸药","SAF-T Clever Dynamite","eng",10)
+item(9421,"特效治疗石","Major Healthstone","class",1,"糖")
+item(274387,"迅捷羽毛箭","Swiftfeather Arrow","class",200,"弹药 ammo")
+item(274388,"迅捷打击弹","Swiftstrike Shot","class",200,"弹药 子弹 ammo")
+
 local classItems={
     {17030,"十字章","Ankh"},{21177,"王者印记","Symbol of Kings"},{17033,"神圣符印","Symbol of Divinity"},
     {17028,"圣洁蜡烛","Holy Candle"},{17029,"神圣蜡烛","Sacred Candle"},
@@ -130,7 +157,7 @@ local crit=L("药剂爆击加成只计一次","Elixir crit bonuses do not stack"
 function P.CatalogNote(id)
     if id==12460 or id==12820 or id==246948 then return ap end
     if id==12451 or id==9206 then return str end
-    if id==13452 or id==250351 or id==250337 or id==250348 then return crit end
+    if id==13452 or id==250338 or id==250351 or id==250337 or id==250348 then return crit end
     if id>=8410 and id<=8424 and P.exchange[id] then return L("诅咒之地增益同时只能选一种","One Blasted Lands buff at a time") end
     if id>=274273 and id<=274276 then return L("额外效果限海加尔山、海加尔峰和深穴","Extra effect only in Hyjal, Hyjal Summit and Barrow Deeps") end
 end
@@ -162,41 +189,81 @@ P.sections={
     {"situ",L("特殊场景","Situational")},{"eng",L("工程物品","Engineering")},
     {"class",L("职业物资","Class supplies")},{"other",L("自定义物品","Custom items")},
 }
+-- Do not infer the off-hand type from the main hand. Unknown data and shields
+-- do not generate a weapon-specific suggestion. Full search is unrestricted.
+local function weaponType(slot)
+    local info=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if not info or not GetInventoryItemID then return end
+    local ok,id=pcall(GetInventoryItemID,"player",slot)
+    if not ok or (issecretvalue and issecretvalue(id)) or not id then return end
+    local valid,_,_,_,_,_,class,sub=pcall(info,id)
+    if valid and not (issecretvalue and (issecretvalue(class) or issecretvalue(sub))) and class==2 then return sub end
+end
 local function suggestions(list,profile)
     local basic,extra,amounts={},{},{}
     local _,class=UnitClass("player")
-    local get=C_SpecializationInfo and C_SpecializationInfo.GetSpecialization or GetSpecialization
-    local spec
-    if get then local ok,n=pcall(get);if ok then spec=n end end
+    local spec=P.Tree()
     local function add(...)
         for i=1,select("#",...) do extra[select(i,...)]=true end
     end
+    local main,off
+    if profile=="raid" then main=weaponType(16);off=weaponType(17) end
+    local function stones(sub)
+        if sub==0 or sub==1 or sub==6 or sub==7 or sub==8 or sub==15 then add(12404,18262)
+        elseif sub==4 or sub==5 or sub==10 or sub==13 then add(12643,18262) end
+    end
     local roles=list.role and {list.role} or P.Roles()
     for _,role in ipairs(roles) do
-        for _,row in ipairs(P.Recommend(role,profile)) do
+        for _,row in ipairs(P.Recommend(role,profile,spec or false)) do
             basic[row.key]=true
             if list.role or profile=="daily" then amounts[row.key]=row.quantity end
         end
         if profile=="raid" then
             if role=="hunter" then
-                add(12460,250341,250943,20747,274274,12662)
-                if spec==3 then add(12451,12404,12643) end
-            elseif role=="heal" then add(250333,20747,20520,12662,274276)
+                add(250943,274274,12662,20520,13928)
+                if spec~=2 then add(3824) end
+                if spec~=3 then add(20747) end
+                if spec==3 then add(9206,274275);stones(main);stones(off) end
+            elseif role=="heal" then
+                add(20520,12662,250949)
+                if class=="PRIEST" then add(250348,274276)
+                elseif class=="DRUID" then add(249876,274274)
+                else add(250337,274274) end
             elseif role=="caster" then
-                add(20750,250341,250937)
+                add(250341,250937,250337)
                 if class=="MAGE" then
                     if not spec or spec==2 then add(6373) end
                     if not spec or spec==3 then add(17708) end
-                elseif class=="PRIEST" then add(9264)
-                elseif class=="WARLOCK" then add(9264,6373)
-                else add(250343) end
+                    if main==10 then
+                        add(277502)
+                        if spec==2 then add(277500) elseif spec==3 then add(277501) end
+                    end
+                elseif class=="PRIEST" then add(20520,12662)
+                elseif class=="WARLOCK" then
+                    add(9421)
+                    if not spec or spec~=1 then add(6373) end
+                elseif class=="SHAMAN" then add(20520,12662)
+                else add(250343,20520,12662) end
             elseif role=="tank" or role=="bear" or role=="shamanTank" then
-                add(250329,13455,12459,11564)
-                if class=="PALADIN" then add(21546,20750) end
+                add(12459,11564,13445)
+                if class=="PALADIN" then add(21546,13454,13512,3824)
+                elseif class=="WARRIOR" or role=="bear" then
+                    add(13442,9088,13452);stones(main);stones(off)
+                end
             else
-                add(12460,12451,250943,12404,12643)
-                if class=="SHAMAN" then add(250343,3824,250341)
-                elseif class=="PALADIN" then add(21546,3824,250341) end
+                add(12460,12451,250943)
+                if role=="enhance" then add(250343,3824,6373,12217)
+                elseif class=="PALADIN" then add(20750,250341,12217)
+                else
+                    stones(main);stones(off)
+                    if class=="WARRIOR" then
+                        add(274275,12217)
+                        if spec==2 then add(247755) end
+                    elseif class=="ROGUE" then
+                        add(274275,12217)
+                        if spec==3 then add(247755) end
+                    elseif role=="cat" then add(13442,250341,274274) end
+                end
             end
         end
     end
