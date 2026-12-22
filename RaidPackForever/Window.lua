@@ -34,6 +34,18 @@ local function guarded(fn)
         P.Refresh()
     end
 end
+local function hideItemTip(self)
+    if GameTooltip and GameTooltip:IsOwned(self) then GameTooltip:Hide() end
+end
+local function showItemTip(self)
+    local id=self.tipID
+    if not id or not GameTooltip then return end
+    GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+    if GameTooltip.SetItemByID then GameTooltip:SetItemByID(id) else GameTooltip:SetHyperlink("item:"..id) end
+    local note=P.CatalogNote(id)
+    if note then GameTooltip:AddLine(note,1,.82,.35,true) end
+    GameTooltip:Show()
+end
 local function line(label,right,fn,icon,colour,section,editable,tipID)
     used=used+1
     local b=rows[used]
@@ -57,10 +69,12 @@ local function line(label,right,fn,icon,colour,section,editable,tipID)
     b.label:ClearAllPoints();b.label:SetPoint("TOPLEFT",icon and 34 or 12,0)
     if section then b.label:SetTextColor(.54,.84,.78) else b.label:SetTextColor(.94,.96,.96) end
     b.right:SetTextColor(unpack(colour or {0.76,0.82,0.84}))
-    if b.tipID and b.tipID~=tipID and GameTooltip and GameTooltip:IsOwned(b) then GameTooltip:Hide() end
-    b.tipID=nil
-    b:SetScript("OnEnter",nil);b:SetScript("OnLeave",nil)
-    b:EnableMouse(fn~=nil)
+    if b.tipID and b.tipID~=tipID then hideItemTip(b) end
+    b.tipID=tipID
+    b:SetScript("OnEnter",tipID and showItemTip or nil)
+    b:SetScript("OnLeave",tipID and hideItemTip or nil)
+    b:SetScript("OnHide",tipID and hideItemTip or nil)
+    b:EnableMouse(fn~=nil or tipID~=nil)
     b:SetScript("OnClick",guarded(fn));b:Show()
     return b
 end
@@ -209,7 +223,8 @@ local function homeRow(list,row)
         for _,r in ipairs(list.rows) do if r==row then return true end end
         return false
     end
-    local b=line(P.Label(row),"",function() selected=row.key;draw() end,itemIcon(P.IDs(row)[1]),nil,nil,true)
+    local id=P.IDs(row)[1]
+    local b=line(P.Label(row),"",function() selected=row.key;draw() end,itemIcon(id),nil,nil,true,id)
     if not b.controls then
         local c={}
         b.controls=c
@@ -411,19 +426,8 @@ local function catalogPage(list,g,profile,top)
                 undo=nil
                 changed()
             end
-            local b=line(label,exists and L("已在清单","Already on this list") or L("添加","Add"),
+            line(label,exists and L("已在清单","Already on this list") or L("添加","Add"),
                 not exists and add or nil,itemIcon(id),nil,nil,nil,id)
-            b.tipID=id
-            b:EnableMouse(true)
-            b:SetScript("OnEnter",function(self)
-                if not GameTooltip then return end
-                GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
-                if GameTooltip.SetItemByID then GameTooltip:SetItemByID(id) else GameTooltip:SetHyperlink("item:"..id) end
-                local note=P.CatalogNote(id)
-                if note then GameTooltip:AddLine(note,1,.82,.35,true) end
-                GameTooltip:Show()
-            end)
-            b:SetScript("OnLeave",function() if GameTooltip then GameTooltip:Hide() end end)
         end
     end
     if page<pages then line(L("下一页","Next page"),page.." / "..pages,function() page=page+1;P.Refresh(true) end) end
