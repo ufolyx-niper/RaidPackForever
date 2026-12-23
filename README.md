@@ -1,6 +1,6 @@
 # RaidPack Forever
 
-[English](#english) · [简体中文](#简体中文)
+[English](https://github.com/ufolyx-niper/RaidPackForever#english) · [简体中文](https://github.com/ufolyx-niper/RaidPackForever#简体中文)
 
 [WowUp Hub](https://wowup.io/addons/2798065) · [CurseForge](https://www.curseforge.com/wow/addons/raidpack-forever) · [GitHub Releases](https://github.com/ufolyx-niper/RaidPackForever/releases/latest)
 
