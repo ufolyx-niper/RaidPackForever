@@ -44,6 +44,7 @@ function P.Name(id)
     return string.format(L("物品名称加载中（%d）","Loading item (%d)"),id)
 end
 function P.Label(row)
+    if row.mix and #P.IDs(row)>1 then return L("合剂","Flasks").." · "..P.Name(P.IDs(row)[1]) end
     local def=P.catalog[row.key]
     return def and def.label or P.Name(P.IDs(row)[1])
 end

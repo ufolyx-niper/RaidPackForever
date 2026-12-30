@@ -50,7 +50,7 @@ function P.Changed()
     C_Timer.After(.12,function()
         queued=false
         if loading then return end
-        if not P.Allowed() then P.UpdateDock();P.UpdateTracker();return end
+        if not P.Allowed() then P.UpdateBar();P.UpdateDock();P.UpdateTracker();return end
         P.Scan()
         if P.bagsReady then
             local choice=P.manualAmmo
@@ -109,7 +109,7 @@ local function handle(_,event,arg)
         if P.repaired and P.Allowed() then P.Say(L("已整理重复的物品条目。","Duplicate list entries were repaired.")) end
         entered()
     elseif event=="PLAYER_LEAVING_WORLD" then
-        loading=true;P.bagsReady=false
+        loading=true;P.bagsReady=false;P.UpdateBar()
     elseif event=="PLAYER_ENTERING_WORLD" then entered()
     elseif event=="PLAYER_LOGOUT" then P.SavePurchases()
     elseif event=="PLAYER_LEVEL_UP" then

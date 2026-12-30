@@ -136,7 +136,21 @@ local function detail(list,g,row)
     line(L("银行库存","In bank"),stored(n.bank,n.bankKnown))
     line(L("邮箱库存","In mailbox"),stored(n.mail,n.mailKnown))
     if n.transit>0 then line(L("已买待收","Purchased, awaiting delivery"),tostring(n.transit)) end
-    if #P.IDs(row)>1 then
+    if P.flasks[id] and select(3,P.Active())=="raid" then
+        line(L("合计备货","Shared target"),P.Name(id),nil,nil,nil,true)
+        for _,other in ipairs(P.flaskIDs) do
+            if id~=other then
+                local taken=P.Occupied(list,other,row)
+                local included=row.mix and row.mix[other]
+                local action
+                if not taken then action=function()
+                    if P.ToggleFlask(list,row,other) then undo=nil;draw();P.Changed() end
+                end end
+                line(P.Name(other),taken and L("单独备货","Separate target") or
+                    ((included and L("已计入","Included") or L("未计入","Excluded")).."   ×"..(P.bags[other] or 0)),action,itemIcon(other))
+            end
+        end
+    elseif #P.IDs(row)>1 then
         line(L("可用替代品","Allowed alternatives"),"",nil,nil,nil,true)
         for _,id in ipairs(P.IDs(row)) do
             line(P.Name(id),string.format(L("%s   背包 %d","%s   In bags: %d"),row.disabled[id] and L("未计入","Excluded") or L("已计入","Included"),P.bags[id] or 0),
@@ -188,6 +202,9 @@ local function options(list,g,profile)
     line(L("职业物资","Class supplies"),P.ProfileName(profile).."  ›",function()
         mode="supplies";confirm=nil;draw()
     end)
+    if profile=="raid" then
+        line(L("消耗品栏","Consumable bar"),"›",function() mode="bar";draw() end)
+    end
     local s=P.TrackerSettings()
     local function section(zh,en) line(L(zh,en),"",nil,nil,nil,true) end
     section("屏幕缺货清单","On-screen tracker")
@@ -458,7 +475,9 @@ local function checklistPage(list,g,profile,top)
     for _,r in ipairs(list.rows) do homeRow(list,r) end
     if undo and undo.list==list then
         line(P.Label(undo.row),L("撤销移除","Undo removal"),function()
-            if P.Add(list,undo.row.key) then
+            local free=true
+            for _,id in ipairs(P.IDs(undo.row)) do if P.Occupied(list,id) then free=false end end
+            if free and P.Add(list,undo.row.key) then
                 table.remove(list.rows)
                 table.insert(list.rows,math.min(undo.index,#list.rows+1),undo.row)
                 if undo.row.ammo then list.ammo.off=false else list.omit[undo.row.key]=nil end
@@ -469,6 +488,8 @@ local function checklistPage(list,g,profile,top)
 end
 
 function P.Refresh(resetScroll)
+    if mode~="bar" then P.previewBar=nil end
+    P.UpdateBar()
     if mode~="settings" and P.IsTrackerPreview() then P.TrackerPreview(false) else P.UpdateTracker() end
     if not win or not win:IsShown() then return end
     local list,g,profile=P.Active()
@@ -535,6 +556,10 @@ function P.Refresh(resetScroll)
                 if P.SetAmmo(list,kind,v) then saved()
                 else P.Say(L("弹药类型不符或数据尚未加载","Wrong ammo for your weapon / Ammo info not loaded yet")) end
             end,false,L("保存","Save"))
+        elseif mode=="bar" and profile=="raid" then
+            top(3,L("返回设置","Back to settings"),function() navigate("settings") end)
+            win.heading:SetText(L("团本消耗品栏","Consumable bar"))
+            P.BarOptions(list,line,draw)
         elseif mode=="settings" then
             top(3,L("返回清单","Back to list"),home)
             win.heading:SetText(title..L("清单设置"," checklist settings"))
@@ -587,7 +612,7 @@ function P.Open()
         rows={};win.fieldLabel=text(win,22,382,140,26,"")
         win.entry=box(win,170,382,310);win.entry:SetMaxLetters(220)
         win.apply=button(win,500,382,115,26,L("应用","Apply"))
-        win:SetScript("OnHide",function() endEdit();bagsOnly=false;P.CancelSearch();P.TrackerPreview(false) end)
+        win:SetScript("OnHide",function() P.previewBar=nil;P.UpdateBar();endEdit();bagsOnly=false;P.CancelSearch();P.TrackerPreview(false) end)
         table.insert(UISpecialFrames,"RaidPackForeverWindow")
     end
     win:Show();draw()

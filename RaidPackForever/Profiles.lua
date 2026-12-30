@@ -211,10 +211,10 @@ end
 function P.Store(mode)
     return mode=="daily" and P.db.daily or P.db.slots
 end
-function P.Active()
+local function resolveList(forced)
     local g=P.Slot()
     if not g or not P.Allowed() then return end
-    local mode=P.db.modes[g] or "raid"
+    local mode=forced or P.db.modes[g] or "raid"
     local store=P.Store(mode)
     local list=store[g]
     if not list then
@@ -260,6 +260,14 @@ function P.Active()
     end
     P.SyncAmmo(list,mode,true)
     return list,g,mode
+end
+function P.Active() return resolveList() end
+function P.RaidList()
+    local g=P.Slot()
+    if not g or not P.Allowed() then return end
+    local l=P.db.slots[g]
+    if l and l.raidRevision==CURRENT and not l.pending and not (l.preset and P.talentsDirty) then return l end
+    return resolveList("raid")
 end
 function P.Muted(g)
     return P.db.muted[g or P.Slot()]==true

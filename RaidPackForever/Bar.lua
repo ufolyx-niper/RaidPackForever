@@ -1,0 +1,329 @@
+local _,P=...
+local L=P.L
+local root,bar,picker,permit
+local buttons={}
+local function hidden(v)
+    return (issecretvalue and issecretvalue(v)) or (type(v)=="table" and issecrettable and issecrettable(v))
+end
+local function auras()
+    local found={}
+    local food=C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(433)
+    for i=1,255 do
+        local ok,a=pcall(C_UnitAuras.GetAuraDataByIndex,"player",i,"HELPFUL")
+        if not ok or hidden(a) then return end
+        if not a then return found end
+        if hidden(a.spellId) or not a.spellId then return end
+        local exp=a.expirationTime
+        found[a.spellId]={expires=not hidden(exp) and type(exp)=="number" and exp>0 and exp or nil,
+            icon=not hidden(a.icon) and a.icon or nil}
+        if food and not hidden(a.name) and a.name==food then found.eating=true end
+    end
+end
+local enchants={[2625]=20747,[2627]=20750,[1643]=12404,[1703]=12643,[2506]=18262,
+    [25]=3824,[26]=3829}
+function P.ReadCoating(e)
+    e.unknown=true
+    local kinds,slots=Enum and Enum.ItemEnchantType,Enum and Enum.WeaponSlot
+    if not kinds or not kinds.Temporary or not slots or not C_Item.GetWeaponEnchantInfo then return end
+    local hand=slots.MainHand
+    if e.slot==17 then hand=slots.OffHand end
+    if hand==nil then return end
+    local ok,rows=pcall(C_Item.GetWeaponEnchantInfo,hand)
+    if not ok or hidden(rows) or type(rows)~="table" then return end
+    local weapon=GetInventoryItemID("player",e.slot)
+    if hidden(weapon) or not weapon then return end
+    e.weapon=weapon
+    local seen=false
+    for _,v in ipairs(rows) do
+        if hidden(v) or hidden(v.enchantType) or v.enchantType==nil then return end
+        if v.enchantType==kinds.Temporary or v.enchantType==kinds.Imbue then
+            if hidden(v.hasEnchant) or type(v.hasEnchant)~="boolean" then return end
+            if v.enchantType==kinds.Temporary then seen=true end
+            if v.hasEnchant then
+                if hidden(v.enchantID) or not enchants[v.enchantID] or e.active then return end
+                e.active=true;e.enchant=v.enchantID;e.actual=enchants[v.enchantID]
+                if not hidden(v.timeLeft) and type(v.timeLeft)=="number" and v.timeLeft>0 then
+                    e.expires=GetTime()+v.timeLeft/1000
+                end
+            end
+        end
+    end
+    -- An omitted Temporary row is not a positive absence signal. An explicit
+    -- false from the original per-hand API is sufficient on those clients.
+    if not seen and not e.active and GetWeaponEnchantInfo then
+        local valid,main,_,_,_,off=pcall(GetWeaponEnchantInfo)
+        local has=main
+        if e.slot==17 then has=off end
+        if valid and not hidden(has) and has==false then seen=true end
+    end
+    e.unknown=not seen
+end
+local function allowedZone(s)
+    local inside,kind=IsInInstance()
+    return s.zone=="all" or (s.zone=="world" and not inside and kind=="none") or
+        (inside and (kind=="raid" and IsInRaid() and s.zone~="world" or kind=="party" and s.zone=="instances"))
+end
+local function current()
+    if not P.Allowed() or not P.bagsReady or not P.db.enabled or not P.Slot() then return end
+    local s=P.BarSettings()
+    if not P.previewBar and (s.hide or not allowedZone(s) or UnitIsDeadOrGhost("player")) then return end
+    return P.RaidList()
+end
+local function armed(list,e)
+    return permit and permit.list==list and permit.slot==e.slot and permit.weapon==e.weapon
+        and permit.enchant==e.enchant and permit.id==e.id and permit.untilTime>GetTime()
+end
+local function canUse(list,e)
+    return not P.previewBar and not e.unknown and not e.eating and (P.bags[e.id] or 0)>0
+        and (not e.active or (e.slot and armed(list,e))) and (P.waitForUse or 0)<=GetTime()
+end
+local function closePicker()
+    if picker then picker:Hide() end
+end
+local function pick(b)
+    closePicker()
+    local list,e=b.list,b.entry
+    if not e or P.previewBar or InCombatLockdown() or current()~=list then return end
+    if not picker then
+        picker=CreateFrame("Frame",nil,root)
+        picker:SetFrameStrata("TOOLTIP");picker:SetClampedToScreen(true);picker.rows={}
+    end
+    picker:ClearAllPoints();picker:SetPoint("TOPLEFT",b,"BOTTOMLEFT",0,-4)
+    local n=0
+    local function option(label,fn)
+        n=n+1
+        local w=picker.rows[n] or CreateFrame("Button",nil,picker,"UIPanelButtonTemplate")
+        picker.rows[n]=w
+        w:SetSize(244,24);w:SetPoint("TOPLEFT",0,-24*(n-1));w:SetText(label)
+        w:SetScript("OnClick",function()
+            if InCombatLockdown() then return end
+            closePicker()
+            if current()~=list or not b.entry or b.entry.key~=e.key or b.entry.id~=e.id
+                or b.entry.weapon~=e.weapon or b.entry.enchant~=e.enchant then return end
+            permit=nil
+            if fn then fn() end
+            P.Refresh()
+        end)
+        w:Show()
+    end
+    if e.slot then
+        local c=P.Coating(list)
+        if e.active and not e.unknown and e.actual~=e.id then
+            option(L("允许更换为 ","Allow replacement: ")..P.Name(e.id),function()
+                permit={list=list,slot=e.slot,id=e.id,weapon=e.weapon,enchant=e.enchant,untilTime=GetTime()+8}
+            end)
+        end
+        if P.Hunter() then
+            for _,mode in ipairs({"ranged","weave"}) do
+                option(P.modeLabels[mode],function() c.mode=mode end)
+            end
+        end
+    end
+    for _,id in ipairs(e.options) do
+        option(P.Name(id).."  ×"..(P.bags[id] or 0),function()
+            if e.slot then
+                local c=P.Coating(list)
+                if c.mode~="custom" then
+                    for slot=16,17 do c[slot]=P.HandChoices(list,slot) or 0 end
+                end
+                c.mode="custom";c[e.slot]=id
+            else
+                list.preferred=list.preferred or {};list.preferred[e.key]=id
+            end
+        end)
+    end
+    option(L("关闭","Close"))
+    for i=n+1,#picker.rows do picker.rows[i]:Hide() end
+    picker:SetSize(244,n*24);picker:Show()
+end
+local function bind(b,e)
+    local id=e and e.id
+    if b.bound==id and b.slot==(e and e.slot) then return end
+    b:SetAttribute("type1",nil)
+    b.bound=id;b.slot=e and e.slot
+    b:SetAttribute("item",id and "item:"..id or nil)
+    b:SetAttribute("target-slot",b.slot)
+    if id then b:SetAttribute("type1","item") end
+end
+local function preClick(b,mouse)
+    if mouse~="LeftButton" or InCombatLockdown() then return end
+    closePicker()
+    local previous=b.entry
+    bind(b,nil)
+    if not previous or P.previewBar then return end
+    P.Scan()
+    local list=current()
+    if not list or list~=b.list then return end
+    for _,now in ipairs(P.BarEntries(list,auras())) do
+        if now.key==previous.key and now.id==previous.id and now.weapon==previous.weapon
+            and now.enchant==previous.enchant and canUse(list,now) then
+            bind(b,now)
+            return
+        end
+    end
+end
+local function postClick(b,mouse,down)
+    if InCombatLockdown() then return end
+    if mouse=="RightButton" then if not down then pick(b) end;return end
+    if b.bound and mouse=="LeftButton" then
+        if b.entry.key=="food" then P.eatingUntil=GetTime()+11 end
+        P.waitForUse=GetTime()+1
+        permit=nil;bind(b,nil)
+        P.Changed()
+    end
+end
+local function tip(b)
+    local e=b.entry
+    if not e then return end
+    GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
+    GameTooltip:SetText((e.slot and P.HandName(e.slot).." · " or "")..P.Name(e.actual or e.id))
+    if e.actual and e.actual~=e.id then GameTooltip:AddLine(L("计划使用 ","Selected: ")..P.Name(e.id)) end
+    if e.unknown then GameTooltip:AddLine(L("状态未知，暂停使用","Status unknown. Use disabled.")) end
+    GameTooltip:AddLine(L("左键使用，右键选择","Left click to use, right click to choose"))
+    GameTooltip:Show()
+end
+local function makeButton(i)
+    local b=CreateFrame("Button",nil,bar,"SecureActionButtonTemplate")
+    buttons[i]=b
+    b:SetSize(42,42);b:RegisterForClicks("AnyUp")
+    b:SetAttribute("useOnKeyDown",false)
+    b:SetScript("PreClick",preClick);b:SetScript("PostClick",postClick)
+    b:SetScript("OnEnter",tip)
+    local function leave(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end
+    b:SetScript("OnLeave",leave);b:SetScript("OnHide",leave)
+    b.edge=b:CreateTexture(nil,"BACKGROUND");b.edge:SetAllPoints()
+    b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetPoint("TOPLEFT",2,-2);b.icon:SetSize(38,38)
+    b.icon:SetTexCoord(.08,.92,.08,.92)
+    local function font(anchor,x,y)
+        local f=b:CreateFontString(nil,"OVERLAY","NumberFontNormal")
+        f:SetPoint(anchor,x,y);return f
+    end
+    b.timer=font("CENTER",0,0);b.count=font("BOTTOMRIGHT",-3,3);b.hand=font("TOPLEFT",3,-3)
+    b:SetHighlightTexture("Interface/Buttons/ButtonHilight-Square","ADD")
+    return b
+end
+local function create()
+    root=CreateFrame("Frame",nil,UIParent,"SecureHandlerStateTemplate")
+    root:SetAllPoints(UIParent)
+    RegisterStateDriver(root,"visibility","[combat] hide; show")
+    bar=CreateFrame("Frame",nil,root)
+    bar:SetMovable(true);bar:SetClampedToScreen(true);bar:SetFrameStrata("HIGH")
+    bar:EnableMouse(true)
+end
+local function drag(b)
+    b:RegisterForDrag("LeftButton")
+    b:SetScript("OnDragStart",function()
+        if P.previewBar and not InCombatLockdown() then bar.moving=true;bar:StartMoving() end
+    end)
+    b:SetScript("OnDragStop",function()
+        if not bar.moving or InCombatLockdown() then return end
+        bar:StopMovingOrSizing();bar.moving=nil
+        local s=P.BarSettings()
+        local x,y=bar:GetCenter()
+        local cx,cy=UIParent:GetCenter()
+        s.x,s.y=x*bar:GetScale()-cx,y*bar:GetScale()-cy
+    end)
+end
+local function paint(b,list,e,s)
+    if b.entry and (b.entry.id~=e.id or b.entry.key~=e.key or b.list~=list or b.entry.weapon~=e.weapon) then
+        closePicker()
+        if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+    end
+    b.entry=e;b.list=list
+    local count=P.bags[e.id] or 0
+    local left=e.expires and math.max(0,math.ceil(e.expires-GetTime()))
+    local urgent=left and left<=(s.warn or 300)
+    local empty=count==0 and not e.active
+    local icon=e.icon or C_Item.GetItemIconByID(e.actual or e.id)
+    b.icon:SetTexture(icon or 134400)
+    b.icon:SetDesaturated(empty or e.unknown or false)
+    local caption=""
+    if e.unknown then caption="?"
+    elseif e.eating then caption=L("进食","Eating")
+    elseif armed(list,e) then caption=L("更换","Swap")
+    elseif left then caption=left>=3600 and string.format("%dh%02d",math.floor(left/3600),math.floor(left/60)%60)
+        or string.format("%d:%02d",math.floor(left/60),left%60)
+    elseif e.active then caption=L("生效","On")
+    elseif not empty then caption="+" end
+    b.timer:SetText(caption)
+    b.timer:SetTextColor(1,urgent and .72 or 1,urgent and .12 or 1)
+    b.hand:SetText(e.slot and (e.slot==16 and L("主","MH") or L("副","OH")) or "")
+    b.count:SetText(tostring(P.bags[e.actual or e.id] or 0))
+    if e.unknown or empty then b.edge:SetColorTexture(.32,.34,.36)
+    elseif urgent or not e.active or (e.actual and e.actual~=e.id) then b.edge:SetColorTexture(1,.72,.14)
+    else b.edge:SetColorTexture(.25,.76,.62) end
+    bind(b,nil) -- Arm only after a fresh, out-of-combat PreClick check.
+    b:Show()
+end
+local function update()
+    if not RegisterStateDriver or InCombatLockdown() then return end
+    local list=current()
+    if not list then
+        if bar then bar:Hide();closePicker() end
+        permit=nil;return
+    end
+    if not bar then create();drag(bar) end
+    if permit and (permit.untilTime<=GetTime() or permit.list~=list) then permit=nil end
+    if bar.moving then return end
+    local s=P.BarSettings()
+    local entries=P.BarEntries(list,auras())
+    if P.previewBar and #entries==0 then entries={{id=13511,key="preview"}} end
+    if permit then
+        local stillValid=false
+        for _,e in ipairs(entries) do
+            if not e.unknown and armed(list,e) then stillValid=true end
+        end
+        if not stillValid then permit=nil end
+    end
+    local n=0
+    for _,e in ipairs(entries) do
+        if P.previewBar or not s.missing or not e.active or (e.actual and e.actual~=e.id) then
+            n=n+1
+            local b=buttons[n]
+            if not b then b=makeButton(n);drag(b) end
+            b:ClearAllPoints()
+            local d=(n-1)%10*46
+            local wrap=math.floor((n-1)/10)*46
+            b:SetPoint("TOPLEFT",s.vertical and wrap or d,s.vertical and -d or -wrap)
+            paint(b,list,e,s)
+        end
+    end
+    for i=n+1,#buttons do
+        if buttons[i]:IsShown() then closePicker() end
+        buttons[i]:Hide();buttons[i].entry=nil;bind(buttons[i],nil)
+    end
+    if n==0 then bar:Hide();closePicker();return end
+    local w,h=math.min(n,10)*46-4,math.ceil(n/10)*46-4
+    bar:SetSize(s.vertical and h or w,s.vertical and w or h)
+    local scale=s.scale or 1
+    bar:SetScale(scale);bar:ClearAllPoints()
+    bar:SetPoint("CENTER",UIParent,"CENTER",(s.x or 0)/scale,(s.y or -240)/scale)
+    bar:SetFrameStrata(P.previewBar and "FULLSCREEN_DIALOG" or "HIGH")
+    bar:Show()
+end
+function P.UpdateBar() update() end
+local watcher=CreateFrame("Frame")
+local elapsed=0
+watcher:SetScript("OnUpdate",function(_,dt)
+    elapsed=elapsed+dt
+    if elapsed>=.5 then
+        elapsed=0
+        if bar and bar:IsShown() and not InCombatLockdown() then update() end
+    end
+end)
+watcher:RegisterEvent("UNIT_AURA")
+watcher:RegisterEvent("PLAYER_REGEN_DISABLED")
+watcher:RegisterEvent("PLAYER_REGEN_ENABLED")
+watcher:RegisterEvent("PLAYER_ALIVE")
+watcher:RegisterEvent("PLAYER_UNGHOST")
+watcher:RegisterEvent("PLAYER_DEAD")
+watcher:SetScript("OnEvent",function(_,event,unit)
+    if event=="PLAYER_REGEN_DISABLED" then permit=nil;P.previewBar=nil;return end
+    if event=="PLAYER_REGEN_ENABLED" then
+        if bar and bar.moving then bar:StopMovingOrSizing();bar.moving=nil end
+        closePicker()
+    end
+    if event=="UNIT_AURA" then
+        if unit=="player" then elapsed=.5; if not bar or not bar:IsShown() then update() end end
+    else update() end
+end)

@@ -167,3 +167,8 @@ https://wuxianwow.com/item/13455
 https://wuxianwow.com/item/250943
 https://wuxianwow.com/item/250937
 https://wuxianwow.com/item/20750
+
+消耗品栏独立实现。参考 Forever Class Cue 的物品与增益对照，以及以下插件的公开行为和 API 用法，未复制第三方代码或资源。
+MissingBuff 0.2.41 https://www.curseforge.com/wow/addons/missingbuff/files/10555994
+BuffReminderForever 1.0.5 https://www.curseforge.com/wow/addons/buffreminderforever/files/10565573
+Royal's Rebuff Reminder https://www.curseforge.com/wow/addons/royals-rebuff-reminder

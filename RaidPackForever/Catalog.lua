@@ -199,6 +199,7 @@ local function weaponType(slot)
     local valid,_,_,_,_,_,class,sub=pcall(info,id)
     if valid and not (issecretvalue and (issecretvalue(class) or issecretvalue(sub))) and class==2 then return sub end
 end
+P.WeaponType=weaponType
 local function suggestions(list,profile)
     local basic,extra,amounts={},{},{}
     local _,class=UnitClass("player")
@@ -223,7 +224,8 @@ local function suggestions(list,profile)
                 add(250943,274274,12662,20520,13928)
                 if spec~=2 then add(3824) end
                 if spec~=3 then add(20747) end
-                if spec==3 then add(9206,274275);stones(main);stones(off) end
+                if spec==3 then add(9206,274275) end
+                if spec==3 or (list.coating and list.coating.mode=="weave") then stones(main);stones(off) end
             elseif role=="heal" then
                 add(20520,12662,250949)
                 if class=="PRIEST" then add(250348,274276)

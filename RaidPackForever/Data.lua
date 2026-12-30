@@ -45,7 +45,20 @@ function P.NewRow(key)
     if not def and not (id and id>0 and id<2147483648) then return end
     return {key=key,quantity=def and def.quantity or 1,disabled={}}
 end
+P.flaskIDs={13510,13511,13512,13513,274273,274274,274275,274276}
+P.flasks={}
+for _,id in ipairs(P.flaskIDs) do P.flasks[id]=true end
 function P.IDs(row)
+    if type(row.mix)=="table" then
+        local base=P.IDs({key=row.key})[1]
+        if P.flasks[base] then
+            local ids={base}
+            for _,id in ipairs(P.flaskIDs) do
+                if id~=base and row.mix[id] then ids[#ids+1]=id end
+            end
+            return ids
+        end
+    end
     local def=P.catalog[row.key]
     return def and def.ids or {tonumber(row.key:match("^item(%d+)$"))}
 end
@@ -71,6 +84,20 @@ local function validInteger(value,min,max)
 end
 function P.Normalize(list)
     list.nextReady=nil -- Retired ready-check cooldown.
+    -- Independent targets take precedence, including after a downgrade.
+    local reserved={}
+    for _,r in ipairs(list.rows or {}) do
+        if type(r)=="table" and type(r.key)=="string" and P.NewRow(r.key) then
+            reserved[P.IDs({key=r.key})[1]]=true
+        end
+    end
+    for _,r in ipairs(list.rows or {}) do
+        if type(r)=="table" and type(r.mix)=="table" then
+            for _,id in ipairs(P.flaskIDs) do
+                if reserved[id] then r.mix[id]=nil elseif r.mix[id] then reserved[id]=true end
+            end
+        end
+    end
     local used,keep={},{}
     local dirty=false
     for pass=1,2 do
