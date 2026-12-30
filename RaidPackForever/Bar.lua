@@ -297,7 +297,12 @@ local function update()
     bar:SetSize(s.vertical and h or w,s.vertical and w or h)
     local scale=s.scale or 1
     bar:SetScale(scale);bar:ClearAllPoints()
-    bar:SetPoint("CENTER",UIParent,"CENTER",(s.x or 0)/scale,(s.y or -240)/scale)
+    if s.x==nil and s.y==nil then
+        -- Keep the lower left edge stable as the visible item count changes.
+        bar:SetPoint("BOTTOMLEFT",UIParent,"BOTTOMLEFT",UIParent:GetWidth()*.045/scale,UIParent:GetHeight()*.25/scale)
+    else
+        bar:SetPoint("CENTER",UIParent,"CENTER",(s.x or 0)/scale,(s.y or -240)/scale)
+    end
     bar:SetFrameStrata(P.previewBar and "FULLSCREEN_DIALOG" or "HIGH")
     bar:Show()
 end
