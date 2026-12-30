@@ -12,11 +12,23 @@ RaidPack Forever tracks your consumables and shows how many you need to buy. Eac
 
 It also supports auction house searches. If you use Syndicator, which is optional, RaidPack Forever can include recorded bank and mail stock. Open it with `/raidpack` or the minimap chest. The interface is available in English and Simplified Chinese.
 
+In the raid checklist, click a flask name and tick other flasks to share one target. Separate rows stay independent.
+
+Find the bar under Raid > Settings > Consumable bar. By default it appears only out of combat when you are grouped and inside a raid instance. Supported effects show a countdown. Left click uses the item for a missing buff. Right click selects an alternative. Hunters can switch between Ranged and Melee weaving. Dual wielding shows two weapon slots.
+
+Not yet tested in game.
+
 ## 简体中文
 
 每个天赋各有日常和团本两张清单，可修改随身数量。团本清单按四小时开荒估算用量，显示需要购买的数量，并支持拍卖行搜索。安装可选插件 Syndicator 后，采购建议可扣除当前角色已记录的银行和邮箱库存。
 
 输入 `/raidpack` 或点击小地图箱子打开清单。界面支持简体中文和英语。
+
+在「团本」清单中点击合剂名称，可勾选其他合剂共用一个备货目标。已经单独列出的合剂仍按各自的目标计数。
+
+「团本 → 设置 → 消耗品栏」默认只在组团进入团队副本后脱战显示。已识别的增益显示剩余时间，缺少时左键使用，右键选择物品。猎人可以切换纯远程和近战穿插。双持时主手和副手各占一格。
+
+新增功能尚未在游戏内实测。
 
 [Release history · 版本记录](https://github.com/ufolyx-niper/RaidPackForever/releases) · [Report an issue · 问题反馈](https://github.com/ufolyx-niper/RaidPackForever/issues)
 
