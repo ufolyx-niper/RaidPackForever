@@ -77,24 +77,134 @@ local function canUse(list,e)
     return not P.previewBar and not e.unknown and not e.eating and (P.bags[e.id] or 0)>0
         and (not e.active or (e.slot and armed(list,e))) and (P.waitForUse or 0)<=GetTime()
 end
+local face=L("Fonts\\ARHei.ttf","Fonts\\FRIZQT__.TTF")
+local function typeset(f,text,size,width,numeric)
+    if f.lastText==text and f.limit==width then return end
+    f.lastText=text;f.limit=width
+    local path=numeric and "Fonts\\ARIALN.TTF" or face
+    f:SetTextScale(1);f:SetText(text)
+    for n=size,9,-1 do
+        local ok,applied=pcall(f.SetFont,f,path,n,"")
+        if not ok or not applied then f:SetFont(STANDARD_TEXT_FONT,n,"") end
+        local measured=f:GetStringWidth()
+        if measured<=width or n==9 then
+            f:SetTextScale(measured>width and width/measured or 1)
+            break
+        end
+    end
+end
+local function ink(parent,anchor,x,y)
+    local f=parent:CreateFontString(nil,"OVERLAY","GameFontHighlight")
+    f:SetPoint(anchor,x,y);f:SetWordWrap(false)
+    f:SetShadowColor(0,0,0,1);f:SetShadowOffset(1,-1)
+    f:SetTextColor(1,1,1)
+    return f
+end
+local function patch(parent,layer,r,g,b,a)
+    local t=parent:CreateTexture(nil,layer)
+    t:SetColorTexture(r,g,b,a)
+    return t
+end
 local function closePicker()
-    if picker then picker:Hide() end
+    if picker then picker:Hide();picker.owner=nil end
+end
+local function newPicker()
+    local p=CreateFrame("Frame",nil,root,"BackdropTemplate")
+    p:SetFrameStrata("TOOLTIP");p:SetClampedToScreen(true);p:EnableMouse(true)
+    p:SetBackdrop({bgFile="Interface/Buttons/WHITE8X8",edgeFile="Interface/Buttons/WHITE8X8",edgeSize=1})
+    p:SetBackdropColor(.042,.061,.079,.99);p:SetBackdropBorderColor(.24,.36,.39,1)
+    p.title=ink(p,"TOPLEFT",10,-7);p.title:SetTextColor(.61,.91,.84)
+    local rule=patch(p,"ARTWORK",.24,.36,.39,.7)
+    rule:SetPoint("TOPLEFT",7,-27);rule:SetPoint("TOPRIGHT",-7,-27);rule:SetHeight(1)
+    local x=CreateFrame("Button",nil,p)
+    x:SetSize(24,24);x:SetPoint("TOPRIGHT",-3,-2)
+    typeset(ink(x,"CENTER",0,0),"×",18,20)
+    x:SetHighlightTexture("Interface/Buttons/UI-Panel-MinimizeButton-Highlight","ADD")
+    x:SetScript("OnClick",function() if not InCombatLockdown() then closePicker() end end)
+    p.close=x;p.rows={}
+    return p
+end
+local function newRow()
+    local w=CreateFrame("Button",nil,picker)
+    w.fill=patch(w,"BACKGROUND",.09,.29,.26,1);w.fill:SetAllPoints()
+    w.tick=w:CreateTexture(nil,"ARTWORK")
+    w.tick:SetTexture("Interface/Buttons/UI-CheckBox-Check")
+    w.tick:SetSize(18,18);w.tick:SetPoint("LEFT",1,0)
+    w.pic=w:CreateTexture(nil,"ARTWORK");w.pic:SetSize(20,20);w.pic:SetPoint("LEFT",21,0)
+    w.pic:SetTexCoord(.08,.92,.08,.92)
+    w.nameText=ink(w,"LEFT",47,0)
+    w.stock=ink(w,"RIGHT",-8,0)
+    local hover=patch(w,"HIGHLIGHT",.44,.89,.83,.18);hover:SetAllPoints()
+    return w
+end
+local function selectedItem(list,e)
+    if e.slot then return e.id end
+    local pref=list.preferred and list.preferred[e.key]
+    for _,id in ipairs(e.options) do if id==pref then return id end end
+    if e.key=="food" and not pref then
+        for _,id in ipairs(e.options) do if (P.bags[id] or 0)>0 then return id end end
+    end
+    return e.options[1]
+end
+local function refreshPicker()
+    local b=picker.owner
+    if not b or not b.entry then return end
+    local e=b.entry
+    if picker.selection~=table.concat(e.options,",") or picker.wasUnknown~=e.unknown then
+        closePicker();return
+    end
+    local selected=selectedItem(b.list,e)
+    local title=e.slot and P.HandName(e.slot) or L("消耗品","Consumables")
+    if e.active and not e.unknown then title=L("生效中  ","Active  ")..P.Name(e.actual or e.id) end
+    local width=L(210,252)
+    for i=1,picker.used do
+        local w=picker.rows[i]
+        local id=w.itemID
+        local text=id and P.Name(id) or w.label
+        if w.replace then text=L("允许更换为 ","Allow replacement: ")..P.Name(e.id) end
+        local chosen=(id and id==selected) or (w.mode and P.Coating(b.list).mode==w.mode) or false
+        w.tick:SetShown(chosen);w.fill:SetShown(chosen)
+        w.pic:SetShown(id~=nil)
+        if id then w.pic:SetTexture(C_Item.GetItemIconByID(id) or 134400) end
+        w.nameText:ClearAllPoints();w.nameText:SetPoint("LEFT",id and 47 or 21,0)
+        w.nameText:SetTextColor(1,w.replace and .76 or .98,w.replace and .36 or .96)
+        typeset(w.nameText,text,13,id and 224 or 298)
+        local count=id and (P.bags[id] or 0)
+        typeset(w.stock,id and tostring(count) or "",14,42,true)
+        w.stock:SetTextColor(.75,.86,.88)
+        if count==0 then w.stock:SetTextColor(1,.58,.43) end
+        width=math.max(width,math.ceil(math.min(w.nameText.limit,w.nameText:GetStringWidth()))+(id and 114 or 39))
+    end
+    typeset(picker.title,title,12,300)
+    width=math.max(width,math.ceil(math.min(300,picker.title:GetStringWidth()))+44)
+    local height=36+picker.used*28
+    picker:SetSize(width,height)
+    for i=1,picker.used do
+        local w=picker.rows[i]
+        w:SetSize(width-10,27);w:ClearAllPoints();w:SetPoint("TOPLEFT",5,-31-(i-1)*28)
+    end
+    local ratio=b:GetEffectiveScale()/UIParent:GetEffectiveScale()
+    local above=UIParent:GetHeight()-(b:GetTop() or 0)*ratio
+    local below=(b:GetBottom() or 0)*ratio
+    picker:ClearAllPoints()
+    if above>=height+6 then picker:SetPoint("BOTTOMLEFT",b,"TOPLEFT",0,6)
+    elseif below>=height+6 then picker:SetPoint("TOPLEFT",b,"BOTTOMLEFT",0,-6)
+    elseif (b:GetLeft() or 0)*ratio>=width+6 then picker:SetPoint("RIGHT",b,"LEFT",-6,0)
+    else picker:SetPoint("LEFT",b,"RIGHT",6,0) end
 end
 local function pick(b)
     closePicker()
     local list,e=b.list,b.entry
     if not e or P.previewBar or InCombatLockdown() or current()~=list then return end
-    if not picker then
-        picker=CreateFrame("Frame",nil,root)
-        picker:SetFrameStrata("TOOLTIP");picker:SetClampedToScreen(true);picker.rows={}
-    end
-    picker:ClearAllPoints();picker:SetPoint("TOPLEFT",b,"BOTTOMLEFT",0,-4)
+    if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
+    if not picker then picker=newPicker() end
+    picker.owner=b;picker.selection=table.concat(e.options,",");picker.wasUnknown=e.unknown
     local n=0
-    local function option(label,fn)
+    local function option(label,fn,id,mode,replace)
         n=n+1
-        local w=picker.rows[n] or CreateFrame("Button",nil,picker,"UIPanelButtonTemplate")
+        local w=picker.rows[n] or newRow()
         picker.rows[n]=w
-        w:SetSize(244,24);w:SetPoint("TOPLEFT",0,-24*(n-1));w:SetText(label)
+        w.itemID=id;w.mode=mode;w.label=label;w.replace=replace
         w:SetScript("OnClick",function()
             if InCombatLockdown() then return end
             closePicker()
@@ -109,18 +219,18 @@ local function pick(b)
     if e.slot then
         local c=P.Coating(list)
         if e.active and not e.unknown and e.actual~=e.id then
-            option(L("允许更换为 ","Allow replacement: ")..P.Name(e.id),function()
+            option(nil,function()
                 permit={list=list,slot=e.slot,id=e.id,weapon=e.weapon,enchant=e.enchant,untilTime=GetTime()+8}
-            end)
+            end,nil,nil,true)
         end
         if P.Hunter() then
             for _,mode in ipairs({"ranged","weave"}) do
-                option(P.modeLabels[mode],function() c.mode=mode end)
+                option(P.modeLabels[mode],function() c.mode=mode end,nil,mode)
             end
         end
     end
     for _,id in ipairs(e.options) do
-        option(P.Name(id).."  ×"..(P.bags[id] or 0),function()
+        option(nil,function()
             if e.slot then
                 local c=P.Coating(list)
                 if c.mode~="custom" then
@@ -130,11 +240,11 @@ local function pick(b)
             else
                 list.preferred=list.preferred or {};list.preferred[e.key]=id
             end
-        end)
+        end,id)
     end
-    option(L("关闭","Close"))
     for i=n+1,#picker.rows do picker.rows[i]:Hide() end
-    picker:SetSize(244,n*24);picker:Show()
+    picker.used=n
+    refreshPicker();picker:Show()
 end
 local function bind(b,e)
     local id=e and e.id
@@ -173,6 +283,7 @@ local function postClick(b,mouse,down)
     end
 end
 local function tip(b)
+    if picker and picker.owner then return end
     local e=b.entry
     if not e then return end
     GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
@@ -194,12 +305,18 @@ local function makeButton(i)
     b.edge=b:CreateTexture(nil,"BACKGROUND");b.edge:SetAllPoints()
     b.icon=b:CreateTexture(nil,"ARTWORK");b.icon:SetPoint("TOPLEFT",2,-2);b.icon:SetSize(38,38)
     b.icon:SetTexCoord(.08,.92,.08,.92)
-    local function font(anchor,x,y)
-        local f=b:CreateFontString(nil,"OVERLAY","NumberFontNormal")
-        f:SetPoint(anchor,x,y);return f
-    end
-    b.timer=font("CENTER",0,0);b.count=font("BOTTOMRIGHT",-3,3);b.hand=font("TOPLEFT",3,-3)
-    b:SetHighlightTexture("Interface/Buttons/ButtonHilight-Square","ADD")
+    b.strip=patch(b,"ARTWORK",.018,.025,.038,.94)
+    b.strip:SetDrawLayer("ARTWORK",2)
+    b.strip:SetPoint("BOTTOM",0,2);b.strip:SetSize(38,15)
+    b.badge=patch(b,"ARTWORK",.018,.025,.038,.92)
+    b.badge:SetDrawLayer("ARTWORK",2);b.badge:SetHeight(14);b.badge:SetPoint("TOPRIGHT",-2,-2)
+    b.handBack=patch(b,"ARTWORK",.018,.025,.038,.92)
+    b.handBack:SetDrawLayer("ARTWORK",2);b.handBack:SetSize(18,14);b.handBack:SetPoint("TOPLEFT",2,-2)
+    b.timer=ink(b,"BOTTOM",0,2)
+    b.count=ink(b,"TOPRIGHT",-4,-2)
+    b.hand=ink(b,"TOPLEFT",3,-3)
+    b.hand:SetTextColor(.65,1,.91)
+    local hover=patch(b,"HIGHLIGHT",1,1,1,.1);hover:SetAllPoints()
     return b
 end
 local function create()
@@ -225,7 +342,7 @@ local function drag(b)
     end)
 end
 local function paint(b,list,e,s)
-    if b.entry and (b.entry.id~=e.id or b.entry.key~=e.key or b.list~=list or b.entry.weapon~=e.weapon) then
+    if b.entry and (b.entry.id~=e.id or b.entry.key~=e.key or b.list~=list or b.entry.weapon~=e.weapon or b.entry.enchant~=e.enchant) then
         closePicker()
         if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
     end
@@ -245,10 +362,18 @@ local function paint(b,list,e,s)
         or string.format("%d:%02d",math.floor(left/60),left%60)
     elseif e.active then caption=L("生效","On")
     elseif not empty then caption="+" end
-    b.timer:SetText(caption)
-    b.timer:SetTextColor(1,urgent and .72 or 1,urgent and .12 or 1)
-    b.hand:SetText(e.slot and (e.slot==16 and L("主","MH") or L("副","OH")) or "")
-    b.count:SetText(tostring(P.bags[e.actual or e.id] or 0))
+    local replacing=armed(list,e)
+    local stock=tostring(P.bags[replacing and e.id or e.actual or e.id] or 0)
+    local hand=e.slot and (e.slot==16 and L("主","MH") or L("副","OH")) or ""
+    typeset(b.timer,caption,caption=="+" and 16 or 14,36,caption:match("^[%dh:]+$")~=nil)
+    b.strip:SetShown(caption~="")
+    b.timer:SetTextColor(1,urgent and .78 or 1,urgent and .22 or 1)
+    typeset(b.hand,hand,11,16)
+    typeset(b.count,stock,12,e.slot and 16 or 34,true)
+    local badgeWidth=math.ceil(math.min(b.count.limit,b.count:GetStringWidth()))+4
+    b.badge:SetWidth(badgeWidth)
+    b.handBack:SetShown(e.slot~=nil)
+    b.count:SetTextColor(1,stock=="0" and .62 or 1,stock=="0" and .48 or 1)
     if e.unknown or empty then b.edge:SetColorTexture(.32,.34,.36)
     elseif urgent or not e.active or (e.actual and e.actual~=e.id) then b.edge:SetColorTexture(1,.72,.14)
     else b.edge:SetColorTexture(.25,.76,.62) end
@@ -264,6 +389,7 @@ local function update()
     end
     if not bar then create();drag(bar) end
     if permit and (permit.untilTime<=GetTime() or permit.list~=list) then permit=nil end
+    if P.previewBar then closePicker() end
     if bar.moving then return end
     local s=P.BarSettings()
     local entries=P.BarEntries(list,auras())
@@ -305,6 +431,7 @@ local function update()
     end
     bar:SetFrameStrata(P.previewBar and "FULLSCREEN_DIALOG" or "HIGH")
     bar:Show()
+    if picker and picker.owner then refreshPicker() end
 end
 function P.UpdateBar() update() end
 local watcher=CreateFrame("Frame")
