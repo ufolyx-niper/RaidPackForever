@@ -16,6 +16,8 @@ In the raid checklist, click a flask name and tick other flasks to share one tar
 
 Find the bar under Raid > Settings > Consumable bar. By default it appears only out of combat when you are grouped and inside a raid instance. Supported effects show a countdown. Left click uses the item for a missing buff. Right click selects an alternative. Hunters can switch between Ranged and Melee weaving. Dual wielding shows two weapon slots.
 
+Hunters can open Raid > Settings > Class supplies and turn on Ammo by activity to keep separate stocks of arrows or bullets for everyday use, trash and bosses. Reserves are set for each weapon, and each target can be changed on its own in the raid checklist. RaidPack suggests which ammo to equip, but it never swaps ammo for you. This feature has not yet been tested in game.
+
 Not yet tested in game.
 
 ## 简体中文
@@ -27,6 +29,8 @@ Not yet tested in game.
 在「团本」清单中点击合剂名称，可勾选其他合剂共用一个备货目标。已经单独列出的合剂仍按各自的目标计数。
 
 「团本 → 设置 → 消耗品栏」默认只在组团进入团队副本后脱战显示。已识别的增益显示剩余时间，缺少时左键使用，右键选择物品。猎人可以切换纯远程和近战穿插。双持时主手和副手各占一格。
+
+猎人可在「团本 → 设置 → 职业物资」开启「按场景换弹提醒」。日常、小怪和首领用的箭或子弹可在团本清单分别设置数量。消耗品栏显示当前弹药，脱战后左键装备建议品种，右键可临时选择其他品种，再点左键装备。插件不会自动换弹。
 
 新增功能尚未在游戏内实测。
 
