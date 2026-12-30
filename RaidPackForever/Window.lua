@@ -169,6 +169,7 @@ local function detail(list,g,row)
     local function policy(value)
         if not row.automatic and not row.ammo then list.preset=nil end
         row.travelLimit=value
+        if row.byScene then P.RememberAmmo(list,row) end
         draw();P.Changed()
     end
     local name=limit<0 and L("关闭","Off") or limit==0 and L("用完时标红","At zero") or L("余量低时高亮","Low stock")
@@ -255,6 +256,7 @@ local function homeRow(list,row)
         c.remove=button(b,545,2,59,25,L("移除","Remove"))
     end
     local c=b.controls
+    c.remove:SetText(row.byScene and L("停整组","All off") or L("移除","Remove"))
     b.label:SetWidth(140)
     for _,w in pairs(c) do w:Show() end
     if b.bound~=row then c.entry:ClearFocus() end
@@ -268,6 +270,7 @@ local function homeRow(list,row)
             c.entry:SetFocus();win.sub:SetText(L("请输入 1 至 9999 的整数。","Enter a whole number from 1 to 9999."));return
         end
         if not row.automatic and not row.ammo then list.preset=nil end
+        if row.byScene then P.RememberAmmo(list,row) end
         c.entry:ClearFocus();c.entry:SetText(tostring(row.quantity));undo=nil;changed()
     end
     c.minus:SetScript("OnClick",function() save(math.max(1,row.quantity-1)) end)
@@ -283,7 +286,7 @@ local function homeRow(list,row)
                 P.RememberSupply(list,row)
                 table.remove(list.rows,i)
                 if row.ammo then
-                    P.RememberAmmo(list,row);list.ammo.off=true
+                    P.RememberAmmo(list,row);list.ammo.off=true;P.ResetScene()
                 else
                     list.omit=list.omit or {};list.omit[row.key]=true
                 end
@@ -315,9 +318,17 @@ local function supplyPage(list,profile,top)
         local a=list.ammo
         line(L("猎人弹药","Hunter ammo"),P.ProfileName(profile),nil,nil,nil,true)
         line(L("弹药提醒","Ammo reminders"),a.off and L("关闭","Off") or L("开启","On"),function()
-            a.off=not a.off;undo=nil;P.CancelSearch();draw();P.Changed()
+            a.off=not a.off;P.ResetScene();undo=nil;P.CancelSearch();draw();P.Changed()
         end)
-        for _,kind in ipairs({"arrow","bullet"}) do
+        if profile=="raid" then
+            line(L("按场景换弹提醒","Ammo by activity"),a.scene and L("开启","On") or L("关闭","Off"),function()
+                a.scene=not a.scene
+                if a.scene then a.off=false end
+                P.ResetScene();P.recheckSupplies=true;refresh()
+            end)
+            if a.scene then P.SceneSettings(list,line,refresh,itemIcon) end
+        end
+        for _,kind in ipairs(profile=="raid" and a.scene and {} or {"arrow","bullet"}) do
             local id=P.AmmoID(list,profile,kind)
             line(kind=="arrow" and L("箭","Arrows") or L("子弹","Bullets"),P.Name(id).."  ›",function()
                 mode=kind;draw()
@@ -525,7 +536,7 @@ function P.Refresh(resetScroll)
                 top(4,L("在拍卖行搜索","Search Auction House"),function() local policy=bagsOnly;win:Hide();P.Search(row,policy) end)
             end
             if row.ammo then
-                line(L("猎人弹药","Hunter ammo"),P.Name(P.IDs(row)[1]).."  ›",function() navigate(row.ammo) end)
+                line(L("猎人弹药","Hunter ammo"),P.Name(P.IDs(row)[1]).."  ›",function() navigate(row.byScene and "supplies" or row.ammo) end)
             end
             detail(list,g,row)
         elseif mode=="supplies" then
@@ -540,7 +551,7 @@ function P.Refresh(resetScroll)
             for _,choice in ipairs(P.ammoChoices[kind]) do if choice==id then known=true end end
             win.sub:SetText((not fixed and L("自动","Auto") or known and L("已选","Selected") or L("自定义","Custom")).." · "..P.Name(id))
             local function saved()
-                undo=nil;P.CancelSearch();navigate("supplies");P.Changed()
+                P.ResetScene();undo=nil;P.CancelSearch();navigate("supplies");P.Changed()
             end
             for _,choice in ipairs(P.ammoChoices[kind]) do
                 local state=fixed==choice and L("已选","Selected") or

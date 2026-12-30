@@ -101,6 +101,8 @@ function P.BarEntries(list,auras)
             entries[#entries+1]=e
         end
     end
+    local ammo=P.SceneEntry(list)
+    if ammo then entries[#entries+1]=ammo end
     return entries
 end
 

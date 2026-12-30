@@ -172,3 +172,7 @@ https://wuxianwow.com/item/20750
 MissingBuff 0.2.41 https://www.curseforge.com/wow/addons/missingbuff/files/10555994
 BuffReminderForever 1.0.5 https://www.curseforge.com/wow/addons/buffreminderforever/files/10565573
 Royal's Rebuff Reminder https://www.curseforge.com/wow/addons/royals-rebuff-reminder
+
+猎人弹药独立实现。首领名称及遭遇编号来自自有团本资料，NPC 编号核对 DBM-Raids-Forever r847，原生倒计时事件核对 DBM-Core 12.1.30。参考以下同客户端插件的目标判断、换弹方法，未复制其代码或资源。
+Hunter Ammo Swap Forever 1.0.2 https://www.curseforge.com/wow/addons/hunter-ammo-swap/files/10236770
+HunterAmmo 3.1 https://www.curseforge.com/wow/addons/hunterammo/files/10671818

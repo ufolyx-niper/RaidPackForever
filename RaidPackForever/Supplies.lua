@@ -138,11 +138,16 @@ function P.CheckRaidSupplies()
     checked[g]=checked[g] or {}
     local seen=checked[g]
     local list=source and P.Copy(source) or {rows={},autoMaterials=true}
-    local missing={}
+    local missing,shortIDs={},{}
     local entries=P.SyncSupplies(list,"raid")
     P.SyncAmmo(list,"raid")
-    for _,row in ipairs(list.rows) do
-        if row.ammo and P.BagCount(row)>0 then entries[#entries+1]={id=P.IDs(row)[1]} end
+    local kind=P.Hunter() and P.AmmoWeapon()
+    if kind and list.ammo and list.ammo.scene and not list.ammo.off then
+        for _,id in ipairs(P.SceneOptions(list,kind)) do entries[#entries+1]={id=id} end
+    else
+        for _,row in ipairs(list.rows) do
+            if row.ammo and P.BagCount(row)>0 then entries[#entries+1]={id=P.IDs(row)[1]} end
+        end
     end
     for _,e in ipairs(entries) do
         local row=P.SupplyRow(list,e.id)
@@ -151,9 +156,10 @@ function P.CheckRaidSupplies()
             local n=row.quantity-P.BagCount(row)
             if n>0 then
                 local hint=P.Personal(e.id) and P.PrepareText(e.id,n) or string.format(L("缺 %d","Need %d"),n)
+                shortIDs[e.id]=true
                 missing[#missing+1]=P.Name(e.id).." "..hint
             end
         end
     end
-    if #missing>0 then return L("团本职业物资不足","Raid class supplies low").." · "..table.concat(missing," / ") end
+    if #missing>0 then return L("团本职业物资不足","Raid class supplies low").." · "..table.concat(missing," / "),shortIDs end
 end

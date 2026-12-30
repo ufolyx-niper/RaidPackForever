@@ -55,8 +55,13 @@ function P.Changed()
         if P.bagsReady then
             local choice=P.manualAmmo
             P.manualAmmo=nil
-            local shortage=P.CheckRaidSupplies()
+            local shortage,shortIDs=P.CheckRaidSupplies()
             local ammo=P.CheckAmmo(choice and choice.slot==P.Slot() and choice.mode or nil)
+            if shortage and ammo and P.Hunter() then
+                local list=P.db.slots[P.Slot()]
+                local e=list and P.SceneEntry(list)
+                if e and shortIDs and shortIDs[e.id] and (P.bags[e.id] or 0)==0 then ammo=nil end
+            end
             if shortage and ammo then P.Say(shortage.." / "..ammo)
             elseif shortage or ammo then P.Say(shortage or ammo) end
         end
@@ -77,9 +82,10 @@ end
 local lastSlot
 local function checkGroup()
     local slot=P.Slot()
-    if slot~=lastSlot then lastSlot=slot;P.CancelSearch() end
+    if slot~=lastSlot then lastSlot=slot;P.ResetScene();P.CancelSearch() end
 end
 local function entered()
+    P.ResetScene()
     loading=false
     P.talentsDirty=true;P.materialsDirty=true
     P.UpdateMini()
@@ -109,7 +115,7 @@ local function handle(_,event,arg)
         if P.repaired and P.Allowed() then P.Say(L("已整理重复的物品条目。","Duplicate list entries were repaired.")) end
         entered()
     elseif event=="PLAYER_LEAVING_WORLD" then
-        loading=true;P.bagsReady=false;P.UpdateBar()
+        loading=true;P.ResetScene();P.bagsReady=false;P.UpdateBar()
     elseif event=="PLAYER_ENTERING_WORLD" then entered()
     elseif event=="PLAYER_LOGOUT" then P.SavePurchases()
     elseif event=="PLAYER_LEVEL_UP" then

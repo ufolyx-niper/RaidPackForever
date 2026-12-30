@@ -138,7 +138,7 @@ local function newRow()
     return w
 end
 local function selectedItem(list,e)
-    if e.slot then return e.id end
+    if e.slot or e.ammo then return e.id end
     local pref=list.preferred and list.preferred[e.key]
     for _,id in ipairs(e.options) do if id==pref then return id end end
     if e.key=="food" and not pref then
@@ -155,7 +155,9 @@ local function refreshPicker()
     end
     local selected=selectedItem(b.list,e)
     local title=e.slot and P.HandName(e.slot) or L("消耗品","Consumables")
-    if e.active and not e.unknown then title=L("生效中  ","Active  ")..P.Name(e.actual or e.id) end
+    if e.ammo then
+        title=e.actual and L("已装备  ","Equipped  ")..P.Name(e.actual) or L("弹药","Ammo")
+    elseif e.active and not e.unknown then title=L("生效中  ","Active  ")..P.Name(e.actual or e.id) end
     local width=L(210,252)
     for i=1,picker.used do
         local w=picker.rows[i]
@@ -209,7 +211,8 @@ local function pick(b)
             if InCombatLockdown() then return end
             closePicker()
             if current()~=list or not b.entry or b.entry.key~=e.key or b.entry.id~=e.id
-                or b.entry.weapon~=e.weapon or b.entry.enchant~=e.enchant then return end
+                or b.entry.weapon~=e.weapon or b.entry.enchant~=e.enchant or b.entry.scene~=e.scene
+                or b.entry.reason~=e.reason or b.entry.actual~=e.actual then return end
             permit=nil
             if fn then fn() end
             P.Refresh()
@@ -231,7 +234,9 @@ local function pick(b)
     end
     for _,id in ipairs(e.options) do
         option(nil,function()
-            if e.slot then
+            if e.ammo then
+                P.PickAmmo(e,id)
+            elseif e.slot then
                 local c=P.Coating(list)
                 if c.mode~="custom" then
                     for slot=16,17 do c[slot]=P.HandChoices(list,slot) or 0 end
@@ -248,12 +253,14 @@ local function pick(b)
 end
 local function bind(b,e)
     local id=e and e.id
-    if b.bound==id and b.slot==(e and e.slot) then return end
+    if b.bound==id and b.slot==(e and e.slot) and b.isAmmo==(e and e.ammo) then return end
     b:SetAttribute("type1",nil)
     b.bound=id;b.slot=e and e.slot
-    b:SetAttribute("item",id and "item:"..id or nil)
+    b.isAmmo=e and e.ammo
+    b:SetAttribute("macrotext1",b.isAmmo and ("/equip item:"..id) or nil)
+    b:SetAttribute("item",id and not b.isAmmo and "item:"..id or nil)
     b:SetAttribute("target-slot",b.slot)
-    if id then b:SetAttribute("type1","item") end
+    if id then b:SetAttribute("type1",b.isAmmo and "macro" or "item") end
 end
 local function preClick(b,mouse)
     if mouse~="LeftButton" or InCombatLockdown() then return end
@@ -266,7 +273,9 @@ local function preClick(b,mouse)
     if not list or list~=b.list then return end
     for _,now in ipairs(P.BarEntries(list,auras())) do
         if now.key==previous.key and now.id==previous.id and now.weapon==previous.weapon
-            and now.enchant==previous.enchant and canUse(list,now) then
+            and now.enchant==previous.enchant and canUse(list,now)
+            and (not now.ammo or (now.scene==previous.scene and now.reason==previous.reason
+                and now.actual==previous.actual and P.CanEquipAmmo(now))) then
             bind(b,now)
             return
         end
@@ -287,6 +296,13 @@ local function tip(b)
     local e=b.entry
     if not e then return end
     GameTooltip:SetOwner(b,"ANCHOR_RIGHT")
+    if e.ammo then
+        GameTooltip:SetText(L("弹药","Ammo").." · "..e.source)
+        GameTooltip:AddLine(L("已装备  ","Equipped  ")..(e.unknown and "?" or e.actual and P.Name(e.actual) or L("无","None")))
+        GameTooltip:AddLine(L("建议  ","Suggested  ")..P.Name(e.id).."  ×"..(P.bags[e.id] or 0))
+        GameTooltip:AddLine(L("左键装备，右键临时选择","Left click to equip, right click to choose temporarily"))
+        GameTooltip:Show();return
+    end
     GameTooltip:SetText((e.slot and P.HandName(e.slot).." · " or "")..P.Name(e.actual or e.id))
     if e.actual and e.actual~=e.id then GameTooltip:AddLine(L("计划使用 ","Selected: ")..P.Name(e.id)) end
     if e.unknown then GameTooltip:AddLine(L("状态未知，暂停使用","Status unknown. Use disabled.")) end
@@ -342,7 +358,8 @@ local function drag(b)
     end)
 end
 local function paint(b,list,e,s)
-    if b.entry and (b.entry.id~=e.id or b.entry.key~=e.key or b.list~=list or b.entry.weapon~=e.weapon or b.entry.enchant~=e.enchant) then
+    if b.entry and (b.entry.id~=e.id or b.entry.key~=e.key or b.list~=list or b.entry.weapon~=e.weapon or b.entry.enchant~=e.enchant or b.entry.scene~=e.scene
+        or b.entry.reason~=e.reason or b.entry.actual~=e.actual) then
         closePicker()
         if GameTooltip:IsOwned(b) then GameTooltip:Hide() end
     end
@@ -350,12 +367,17 @@ local function paint(b,list,e,s)
     local count=P.bags[e.id] or 0
     local left=e.expires and math.max(0,math.ceil(e.expires-GetTime()))
     local urgent=left and left<=(s.warn or 300)
-    local empty=count==0 and not e.active
+    local empty=count==0 and (not e.active or e.ammo)
     local icon=e.icon or C_Item.GetItemIconByID(e.actual or e.id)
     b.icon:SetTexture(icon or 134400)
     b.icon:SetDesaturated(empty or e.unknown or false)
     local caption=""
     if e.unknown then caption="?"
+    elseif e.ammo then
+        if empty then caption=L("缺货","Out")
+        elseif e.active then caption=L("已装","On")
+        elseif not P.CanEquipAmmo(e) then caption="?"
+        else caption=e.source end
     elseif e.eating then caption=L("进食","Eating")
     elseif armed(list,e) then caption=L("更换","Swap")
     elseif left then caption=left>=3600 and string.format("%dh%02d",math.floor(left/3600),math.floor(left/60)%60)
@@ -364,6 +386,7 @@ local function paint(b,list,e,s)
     elseif not empty then caption="+" end
     local replacing=armed(list,e)
     local stock=tostring(P.bags[replacing and e.id or e.actual or e.id] or 0)
+    if e.ammo and not e.actual then stock=e.unknown and "?" or "0" end
     local hand=e.slot and (e.slot==16 and L("主","MH") or L("副","OH")) or ""
     typeset(b.timer,caption,caption=="+" and 16 or 14,36,caption:match("^[%dh:]+$")~=nil)
     b.strip:SetShown(caption~="")
@@ -374,7 +397,9 @@ local function paint(b,list,e,s)
     b.badge:SetWidth(badgeWidth)
     b.handBack:SetShown(e.slot~=nil)
     b.count:SetTextColor(1,stock=="0" and .62 or 1,stock=="0" and .48 or 1)
-    if e.unknown or empty then b.edge:SetColorTexture(.32,.34,.36)
+    if e.ammo and not e.unknown and (empty or e.low==2) then b.edge:SetColorTexture(1,.25,.2)
+    elseif e.ammo and not e.unknown and e.low==1 then b.edge:SetColorTexture(1,.72,.14)
+    elseif e.unknown or empty then b.edge:SetColorTexture(.32,.34,.36)
     elseif urgent or not e.active or (e.actual and e.actual~=e.id) then b.edge:SetColorTexture(1,.72,.14)
     else b.edge:SetColorTexture(.25,.76,.62) end
     bind(b,nil) -- Arm only after a fresh, out-of-combat PreClick check.
@@ -403,7 +428,7 @@ local function update()
     end
     local n=0
     for _,e in ipairs(entries) do
-        if P.previewBar or not s.missing or not e.active or (e.actual and e.actual~=e.id) then
+        if P.previewBar or not s.missing or not e.active or (e.actual and e.actual~=e.id) or (e.ammo and (P.bags[e.id] or 0)==0) then
             n=n+1
             local b=buttons[n]
             if not b then b=makeButton(n);drag(b) end

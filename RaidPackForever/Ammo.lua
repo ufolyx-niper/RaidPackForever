@@ -23,6 +23,9 @@ local function weapon()
     if sub==2 or sub==18 then return "arrow" end
     if sub==3 then return "bullet" end
 end
+P.AmmoWeapon=weapon
+P.AmmoInventory=inventory
+P.AmmoSubtype=subtype
 -- Read-only, also used by previews and checks of the inactive list.
 function P.AmmoID(list,mode,kind)
     local a=list and list.ammo
@@ -53,38 +56,63 @@ end
 function P.RememberAmmo(list,row)
     if row.ammo then
         list.ammo=list.ammo or {}
-        list.ammo[row.ammo.."Prefs"]={quantity=row.quantity,limit=row.travelLimit}
+        local a=list.ammo
+        local prefs={quantity=row.quantity,limit=row.travelLimit}
+        if row.byScene then
+            a.stock=a.stock or {}
+            a.stock[P.IDs(row)[1]]=prefs
+        else a[row.ammo.."Prefs"]=prefs end
     end
 end
 function P.SyncAmmo(list,mode,active)
-    local kind,key
+    local kind,ids,grouped
+    local wanted={}
     if mode and P.Hunter() then
         list.ammo=list.ammo or {}
-        if not list.ammo.off then kind=weapon() end
+        local a=list.ammo
+        if not a.off then kind=weapon() end
         if kind then
-            local id=P.AmmoID(list,mode,kind)
-            if active and mode=="raid" and not list.ammo[kind] and id==advanced[kind] then
-                list.ammo.learned=list.ammo.learned or {}
-                list.ammo.learned[kind]=id
+            grouped=mode=="raid" and a.scene==true
+            if grouped then
+                ids=P.SceneOptions(list,kind)
+            else
+                local id=P.AmmoID(list,mode,kind)
+                if active and mode=="raid" and not a[kind] and id==advanced[kind] then
+                    a.learned=a.learned or {};a.learned[kind]=id
+                end
+                ids={id}
             end
-            key="item"..id
+            for _,id in ipairs(ids) do wanted["item"..id]=true end
         end
     end
     for i=#(list.rows or {}),1,-1 do
         local row=list.rows[i]
         if type(row)=="table" and row.ammo then
-            if kind and row.ammo==kind and row.key==key then return end
-            if active then P.CancelSearch() end
-            P.RememberAmmo(list,row)
-            table.remove(list.rows,i)
+            if wanted[row.key] and row.ammo==kind and (row.byScene==true)==grouped then
+                wanted[row.key]=nil
+            else
+                if active then P.CancelSearch() end
+                P.RememberAmmo(list,row)
+                table.remove(list.rows,i)
+            end
         end
     end
-    if key and P.Add(list,key) then
-        local row=list.rows[#list.rows]
-        local prefs=list.ammo[kind.."Prefs"] or {}
-        row.ammo=kind
-        row.quantity=prefs.quantity or 200
-        row.travelLimit=prefs.limit
+    for _,id in ipairs(ids or {}) do
+        local key="item"..id
+        if wanted[key] and P.Add(list,key) then
+            local row=list.rows[#list.rows]
+            local a=list.ammo
+            local prefs=a[kind.."Prefs"]
+            if grouped then
+                row.byScene=true
+                prefs=a.stock and a.stock[id]
+                if not prefs and id==P.AmmoID(list,mode,kind) then prefs=a[kind.."Prefs"] end
+            end
+            row.ammo=kind
+            row.quantity=prefs and prefs.quantity or 200
+            row.travelLimit=prefs and prefs.limit or nil
+            if grouped then P.RememberAmmo(list,row) end
+        end
     end
 end
 local raids={[2981]=true,[3052]=true,[249]=true}
@@ -105,6 +133,11 @@ function P.CheckAmmo(manual,quiet)
     if not g or P.Muted(g) then return end
     local kind=weapon()
     if not kind then last=nil;return end
+    local raid=P.db.slots[g]
+    if raid and raid.ammo and raid.ammo.scene then
+        last=nil
+        return P.SceneReminder(raid,manual,quiet)
+    end
     if manual then P.CheckAmmo(nil,true) end
     local mode,map=manual,0
     if not mode then
